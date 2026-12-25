@@ -3,12 +3,17 @@ name: Build iOS (Jawahar Keyboard)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - "ios/**"
       - ".github/workflows/build-ios.yml"
 
+permissions:
+  contents: write
+
 jobs:
-  build-ios-simulator:
+  build-ios-ipa:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,13 +25,47 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
-      - name: Build iOS App & Keyboard Extension (unsigned verification)
+      - name: Build unsigned ARM64 iPhone App & Keyboard Extension
         working-directory: ios
         run: |
           xcodebuild \
             -project JawaharKeyboard.xcodeproj \
             -scheme JawaharKeyboard \
-            -destination "generic/platform=iOS Simulator" \
-            -configuration Debug \
+            -destination "generic/platform=iOS" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
             build
+
+      - name: Package unsigned .ipa (for Sideloadly / AltStore signing)
+        working-directory: ios
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/JawaharKeyboard.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/JawaharKeyboardExtension.appex"
+          rm -rf Payload JawaharKeyboard-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          rm -f Payload/JawaharKeyboard.app/embedded.mobileprovision
+          rm -f Payload/JawaharKeyboard.app/PlugIns/JawaharKeyboardExtension.appex/embedded.mobileprovision
+          zip -qry JawaharKeyboard-iOS-unsigned.ipa Payload
+          ls -lh JawaharKeyboard-iOS-unsigned.ipa
+          unzip -l JawaharKeyboard-iOS-unsigned.ipa | grep -E "(JawaharKeyboard\.app/JawaharKeyboard$|JawaharKeyboardExtension\.appex/JawaharKeyboardExtension$|dict_en\.txt|richa_logo\.png)"
+
+      - name: Upload .ipa as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JawaharKeyboard-iOS-unsigned-ipa
+          path: ios/JawaharKeyboard-iOS-unsigned.ipa
+          retention-days: 90
+
+      - name: Publish .ipa to GitHub Release (ios-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --title "Jawahar Keyboard iPhone (Unsigned IPA)" --notes "ARM64 unsigned IPA built on macOS Xcode. Sign with your own Apple ID using Sideloadly or AltStore on Windows (no MacBook needed!)."
+          gh release upload ios-latest ios/JawaharKeyboard-iOS-unsigned.ipa --clobber
