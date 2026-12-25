@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.1/JawaharKeyboard-v1.1-release.apk",
-  "sha256": "16cf3de130ec1e98768b9608c296f2d942e86105c691b1b9a0cf2c9299414a6b",
-  "notes": "Fat-finger auto-correct (gile->file), bigger suggestion bar, front-row text & image Paste (48h clipboard), smart @gmail/@hotmail email suggestions, and lower height shrink (68%)."
+  "versionCode": 3,
+  "versionName": "1.2",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.2/JawaharKeyboard-v1.2-release.apk",
+  "sha256": "7903c98cfc04f1cc97dfeaac5c1a5663df626741602b0f43a68ae197d67c0fa4",
+  "notes": "Security & speed update v1.2: R8 obfuscation (27.6MB -> 3.8MB), backup/cleartext blocked, sensitive password clipboard guard, WebP + LRU thumbnails, mandatory SHA-256 HTTPS-only updater, search debounce, meme skeleton loader & pagination, and smooth Crossfade tabs."
 }

@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,6 +47,8 @@ class ClipboardStore(private val ctx: Context) {
     private val savedEmails = LinkedHashSet<String>()
     private var listener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var lastSeenClipStamp = ""
+    // Small in-memory LRU cache avoids re-decoding clip thumbnails on every panel open.
+    private val thumbCache = LruCache<String, Bitmap>(8)
 
     init {
         load()
@@ -74,6 +78,11 @@ class ClipboardStore(private val ctx: Context) {
             val clip = manager?.primaryClip ?: return false
             if (clip.itemCount <= 0) return false
             val desc = clip.description
+            // Never capture password-manager or sensitive clips (Android 13+ EXTRA_IS_SENSITIVE).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                desc?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) {
+                return false
+            }
             val item = clip.getItemAt(0)
             val stamp = "${desc?.timestamp ?: 0L}_${item.uri}_${item.text?.take(40)}"
             if (stamp == lastSeenClipStamp && items.isNotEmpty()) return false
@@ -107,22 +116,44 @@ class ClipboardStore(private val ctx: Context) {
         return added
     }
 
+    private fun webpFormat(): Bitmap.CompressFormat =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+        }
+
     private fun cacheImageFromUri(uri: Uri): String? = runCatching {
         val dir = File(ctx.filesDir, "clips").apply { mkdirs() }
-        val file = File(dir, "clip_${System.currentTimeMillis()}.png")
+        val file = File(dir, "clip_${System.currentTimeMillis()}.webp")
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             val bmp = BitmapFactory.decodeStream(input) ?: return null
-            // Keep cached clip lightweight (max 1080px wide)
+            // Keep cached clip lightweight (max 1080px wide, WebP lossy q82).
             val maxW = 1080
             val outBmp = if (bmp.width > maxW) {
                 val h = (bmp.height * (maxW.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
                 Bitmap.createScaledBitmap(bmp, maxW, h, true).also { if (it != bmp) bmp.recycle() }
             } else bmp
-            FileOutputStream(file).use { outBmp.compress(Bitmap.CompressFormat.PNG, 88, it) }
+            FileOutputStream(file).use { outBmp.compress(webpFormat(), 82, it) }
             outBmp.recycle()
         } ?: return null
         if (file.exists() && file.length() > 100L) file.absolutePath else null
     }.getOrNull()
+
+    fun loadThumbnail(entry: ClipEntry, reqPx: Int): Bitmap? {
+        val path = entry.imagePath ?: return null
+        thumbCache.get(path)?.let { if (!it.isRecycled) return it }
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= reqPx && bounds.outHeight / (sample * 2) >= reqPx) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)?.also { thumbCache.put(path, it) }
+        }.getOrNull()
+    }
 
     fun getShareUri(entry: ClipEntry): Uri? {
         val path = entry.imagePath ?: return null
@@ -187,14 +218,14 @@ class ClipboardStore(private val ctx: Context) {
 
     fun delete(id: String) {
         val removed = items.filter { it.id == id }
-        removed.forEach { e -> e.imagePath?.let { runCatching { File(it).delete() } } }
+        removed.forEach { e -> e.imagePath?.let { thumbCache.remove(it); runCatching { File(it).delete() } } }
         items.removeAll { it.id == id }
         save()
     }
 
     fun clearUnpinned() {
         val removed = items.filter { !it.pinned }
-        removed.forEach { e -> e.imagePath?.let { runCatching { File(it).delete() } } }
+        removed.forEach { e -> e.imagePath?.let { thumbCache.remove(it); runCatching { File(it).delete() } } }
         items.removeAll { !it.pinned }
         save()
     }
@@ -203,7 +234,7 @@ class ClipboardStore(private val ctx: Context) {
         val cutoff = System.currentTimeMillis() - RETENTION_MS
         val expired = items.filter { !it.pinned && it.timestampMs in 1 until cutoff }
         if (expired.isNotEmpty()) {
-            expired.forEach { e -> e.imagePath?.let { runCatching { File(it).delete() } } }
+            expired.forEach { e -> e.imagePath?.let { thumbCache.remove(it); runCatching { File(it).delete() } } }
             items.removeAll(expired.toSet())
             save()
         }

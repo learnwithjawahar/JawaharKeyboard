@@ -1,12 +1,19 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Keep Android component entry points referenced in AndroidManifest.xml
+-keep public class com.custom.rainbowwavekeyboard.MainActivity { *; }
+-keep public class com.custom.rainbowwavekeyboard.RainbowKeyboardService { *; }
+-keep public class com.custom.rainbowwavekeyboard.VoiceInputActivity { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep enum values()/valueOf() used during config & clipboard serialization
+-keepclassmembers enum com.custom.rainbowwavekeyboard.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Preserve line numbers minimal? Strip source file names to hinder reverse-engineering
+-renamesourcefileattribute SourceFile
+-keepattributes *Annotation*,EnclosingMethod,InnerClasses
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+    public static int i(...);
+}

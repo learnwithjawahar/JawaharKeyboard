@@ -31,7 +31,9 @@ object AppUpdater {
 
     private const val PREFS = "jawahar_updater_prefs"
     private const val K_URL = "update_json_url"
-    // Replace with your live GitHub Raw / HTTPS update.json URL (also editable inside Setup & Test tab!).
+    private const val MAX_APK_BYTES = 100L * 1024L * 1024L
+    private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
+    // Live GitHub Raw update.json URL (also editable inside Setup & Test tab).
     const val DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/learnwithjawahar/JawaharKeyboard/main/update.json"
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -63,7 +65,32 @@ object AppUpdater {
         if (versionCode <= currentVersionCode) return null
         if (!url.startsWith("https://")) return null
         if (name.isEmpty()) return null
+        if (!SHA256_REGEX.matches(sha)) return null
         return UpdateInfo(versionCode, name, url, sha, notes.trim())
+    }
+
+    /** Manually follows up to 3 redirects while strictly refusing any HTTP downgrade. */
+    private fun openHttpsConnection(urlStr: String, connectMs: Int, readMs: Int): HttpURLConnection {
+        var current = urlStr
+        repeat(4) {
+            if (!current.startsWith("https://")) throw SecurityException("Refusing non-HTTPS redirect")
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectMs
+                readTimeout = readMs
+                instanceFollowRedirects = false
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location") ?: ""
+                conn.disconnect()
+                if (loc.isEmpty()) throw SecurityException("Empty redirect location")
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        throw SecurityException("Too many redirects")
     }
 
     fun parseUpdateJson(rawJson: String, currentVersionCode: Int): UpdateInfo? {
@@ -90,11 +117,7 @@ object AppUpdater {
         val currentCode = BuildConfig.VERSION_CODE
         Thread {
             try {
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 7000
-                    readTimeout = 7000
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
+                val conn = openHttpsConnection(urlStr, 7000, 7000)
                 val status = conn.responseCode
                 if (status !in 200..299) {
                     conn.disconnect()
@@ -144,11 +167,7 @@ object AppUpdater {
                 val safeVer = info.versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 val outFile = File(dir, "JawaharKeyboard-v$safeVer.apk")
 
-                val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 25000
-                    instanceFollowRedirects = true
-                }
+                val conn = openHttpsConnection(info.apkUrl, 10000, 25000)
                 val status = conn.responseCode
                 if (status !in 200..299) {
                     conn.disconnect()
@@ -156,7 +175,12 @@ object AppUpdater {
                     return@Thread
                 }
                 val total = conn.contentLengthLong.coerceAtLeast(0L)
-                val digest = if (info.sha256.isNotEmpty()) MessageDigest.getInstance("SHA-256") else null
+                if (total > MAX_APK_BYTES) {
+                    conn.disconnect()
+                    mainHandler.post { onError("Refusing oversized APK (>100 MB)") }
+                    return@Thread
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
                 var readSum = 0L
                 var lastPct = -1
 
@@ -166,9 +190,15 @@ object AppUpdater {
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
-                            output.write(buf, 0, n)
-                            digest?.update(buf, 0, n)
                             readSum += n
+                            if (readSum > MAX_APK_BYTES) {
+                                outFile.delete()
+                                conn.disconnect()
+                                mainHandler.post { onError("Refusing oversized APK (>100 MB)") }
+                                return@Thread
+                            }
+                            output.write(buf, 0, n)
+                            digest.update(buf, 0, n)
                             if (total > 0L) {
                                 val pct = ((readSum * 100L) / total).toInt().coerceIn(0, 100)
                                 if (pct != lastPct) {
@@ -181,13 +211,11 @@ object AppUpdater {
                 }
                 conn.disconnect()
 
-                if (digest != null) {
-                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                    if (!actual.equals(info.sha256, ignoreCase = true)) {
-                        outFile.delete()
-                        mainHandler.post { onError("Security check failed: APK checksum mismatch") }
-                        return@Thread
-                    }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(info.sha256, ignoreCase = true)) {
+                    outFile.delete()
+                    mainHandler.post { onError("Security check failed: APK checksum mismatch") }
+                    return@Thread
                 }
 
                 val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", outFile)

@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -31,11 +32,15 @@ data class MemeCard(
     val isCustom: Boolean = false
 )
 
+data class MemePage(val items: List<MemeCard>, val hasMore: Boolean)
+
 /**
  * Built-in Indian/Hinglish/English reaction Meme & GIF-card library + live Imgflip public meme search
- * (zero API key required!). Renders crisp shareable PNGs via FileProvider for InputConnection.commitContent.
+ * (zero API key required!). Caches downloaded templates as WebP & serves FileProvider URIs for commitContent.
  */
 object MemeStore {
+
+    private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
 
     private val localCards: List<MemeCard> = listOf(
         MemeCard("m1", "Arey kehna kya chahte ho!", "😂", 0xFFFF5E00.toInt(), 0xFFFF1E78.toInt()),
@@ -66,19 +71,24 @@ object MemeStore {
 
     @Volatile private var remoteTemplates: List<MemeCard> = emptyList()
     @Volatile private var remoteFetching = false
+    val isLoadingRemote: Boolean get() = remoteFetching
 
-    fun getLocalCards(query: String): List<MemeCard> {
+    fun mimeTypeFor(card: MemeCard): String = if (card.imageUrl != null) "image/webp" else "image/png"
+
+    fun getLocalCards(query: String): List<MemeCard> = getCardsPaged(query, 48).items
+
+    fun getCardsPaged(query: String, limit: Int): MemePage {
         val q = query.trim().lowercase()
         val list = mutableListOf<MemeCard>()
         if (q.isNotEmpty()) {
-            // Instant custom meme card for whatever the user searches/types!
             list.add(MemeCard("custom_${q.hashCode()}", query.trim(), "🔥", 0xFFFF1E78.toInt(), 0xFF00E5FF.toInt(), isCustom = true))
         }
         val filteredLocal = if (q.isEmpty()) localCards else localCards.filter { it.title.lowercase().contains(q) }
-        val filteredRemote = if (q.isEmpty()) remoteTemplates.take(24) else remoteTemplates.filter { it.title.lowercase().contains(q) }.take(24)
+        val filteredRemote = if (q.isEmpty()) remoteTemplates else remoteTemplates.filter { it.title.lowercase().contains(q) }
         list.addAll(filteredLocal)
         list.addAll(filteredRemote)
-        return list
+        val cap = limit.coerceAtLeast(1)
+        return MemePage(list.take(cap), list.size > cap)
     }
 
     /** Fetches top 100 real iconic meme templates from Imgflip (free, zero API key). */
@@ -114,23 +124,35 @@ object MemeStore {
         }.start()
     }
 
-    /** Renders a meme card or downloads a remote Imgflip meme to cache & returns a FileProvider Uri. */
+    /** Renders a meme card or downloads a remote Imgflip meme as WebP to cache & returns a FileProvider Uri. */
     fun prepareShareUri(ctx: Context, card: MemeCard): Uri? {
         val dir = File(ctx.cacheDir, "memes").apply { mkdirs() }
-        val safeName = card.id.replace(Regex("[^a-zA-Z0-9_]"), "_") + ".png"
+        val ext = if (card.imageUrl != null) "webp" else "png"
+        val safeName = card.id.replace(Regex("[^a-zA-Z0-9_]"), "_") + ".$ext"
         val outFile = File(dir, safeName)
 
         if (card.imageUrl != null) {
+            if (!card.imageUrl.startsWith("https://")) return null
             return runCatching {
                 if (!outFile.exists() || outFile.length() < 100L) {
                     val conn = (URL(card.imageUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
                         readTimeout = 8000
+                        instanceFollowRedirects = false
+                    }
+                    if (conn.responseCode !in 200..299 || conn.contentLengthLong > MAX_IMAGE_BYTES) {
+                        conn.disconnect()
+                        return null
                     }
                     val bmp = BitmapFactory.decodeStream(conn.inputStream)
                     conn.disconnect()
                     if (bmp != null) {
-                        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
+                        val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Bitmap.CompressFormat.WEBP_LOSSY
+                        } else {
+                            @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+                        }
+                        FileOutputStream(outFile).use { bmp.compress(fmt, 82, it) }
                         bmp.recycle()
                     }
                 }

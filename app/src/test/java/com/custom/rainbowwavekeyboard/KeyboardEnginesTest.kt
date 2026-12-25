@@ -139,24 +139,35 @@ class KeyboardEnginesTest {
 
     @Test
     fun updaterValidationWorks() {
+        val validSha = "a".repeat(64)
         val parsed = AppUpdater.validateUpdateInfo(
-            versionCode = 2,
-            versionName = "1.1",
+            versionCode = 3,
+            versionName = "1.2",
             apkUrl = "https://example.com/jk.apk",
-            sha256 = "ABC",
+            sha256 = validSha.uppercase(),
             notes = "Fixes",
-            currentVersionCode = 1
+            currentVersionCode = 2
         )
-        assertEquals(2, parsed?.versionCode)
-        assertEquals("1.1", parsed?.versionName)
-        assertEquals("abc", parsed?.sha256)
+        assertEquals(3, parsed?.versionCode)
+        assertEquals("1.2", parsed?.versionName)
+        assertEquals(validSha, parsed?.sha256)
 
         // Same version should return null (already up to date)
-        assertEquals(null, AppUpdater.validateUpdateInfo(2, "1.1", "https://example.com/jk.apk", "", "", 2))
+        assertEquals(null, AppUpdater.validateUpdateInfo(2, "1.1", "https://example.com/jk.apk", validSha, "", 2))
         // Non-HTTPS APK URL must be rejected
-        assertEquals(null, AppUpdater.validateUpdateInfo(5, "2.0", "http://example.com/jk.apk", "", "", 1))
+        assertEquals(null, AppUpdater.validateUpdateInfo(5, "2.0", "http://example.com/jk.apk", validSha, "", 1))
+        // Missing or invalid SHA-256 checksum must be rejected
+        assertEquals(null, AppUpdater.validateUpdateInfo(5, "2.0", "https://example.com/jk.apk", "", "", 1))
+        assertEquals(null, AppUpdater.validateUpdateInfo(5, "2.0", "https://example.com/jk.apk", "abc123", "", 1))
         // Empty version name must be rejected
-        assertEquals(null, AppUpdater.validateUpdateInfo(5, "  ", "https://example.com/jk.apk", "", "", 1))
+        assertEquals(null, AppUpdater.validateUpdateInfo(5, "  ", "https://example.com/jk.apk", validSha, "", 1))
+
+        // Meme pagination returns bounded pages cleanly
+        val page1 = MemeStore.getCardsPaged("", 12)
+        assertEquals(12, page1.items.size)
+        assertTrue(page1.hasMore)
+        val pageAll = MemeStore.getCardsPaged("", 100)
+        assertTrue(!pageAll.hasMore)
     }
 
     @Test

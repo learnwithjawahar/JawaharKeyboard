@@ -62,6 +62,9 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     private var memePanel: LinearLayout? = null
     private var memeListContainer: LinearLayout? = null
     private var memeSearchQuery: String = ""
+    private var memePageLimit: Int = 12
+    private var emojiSearchRunnable: Runnable? = null
+    private var memeSearchRunnable: Runnable? = null
     private var fontsPanel: LinearLayout? = null
     private var fontsContent: LinearLayout? = null
     private var clipboardPanel: LinearLayout? = null
@@ -231,6 +234,8 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onDestroy() {
+        emojiSearchRunnable?.let { handler.removeCallbacks(it) }
+        memeSearchRunnable?.let { handler.removeCallbacks(it) }
         PersonalCacheStore.saveNow(this)
         clipboardStore.stopListening()
         super.onDestroy()
@@ -357,10 +362,10 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             ActivePanel.THEME -> refreshThemePanel()
             ActivePanel.FONTS -> refreshFontsPanel()
             ActivePanel.MEME -> {
-                refreshMemePanel()
                 MemeStore.ensureRemoteLoaded {
                     handler.post { if (activePanel == ActivePanel.MEME) refreshMemePanel() }
                 }
+                refreshMemePanel()
             }
             else -> Unit
         }
@@ -783,7 +788,10 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 emojiSearchQuery = s?.toString() ?: ""
-                populateEmojiQuickRow(emojiSearchQuery)
+                emojiSearchRunnable?.let { handler.removeCallbacks(it) }
+                val r = Runnable { populateEmojiQuickRow(emojiSearchQuery) }
+                emojiSearchRunnable = r
+                handler.postDelayed(r, 180L)
             }
         })
 
@@ -847,7 +855,16 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val found = if (query.isBlank()) {
             listOf("😂", "❤️", "🔥", "😍", "🙏", "🌈", "💦", "✨", "🎉", "😎")
         } else {
-            EmojiSearch.search(query).take(10).ifEmpty { listOf("🤷", "🔍") }
+            EmojiSearch.search(query).take(10)
+        }
+        if (found.isEmpty()) {
+            row.addView(TextView(this).apply {
+                text = "No matching emojis for \"${query.trim()}\""
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(0xFF9AA4C4.toInt())
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (36 * d).toInt()))
+            return
         }
         found.forEachIndexed { idx, em ->
             val tv = TextView(this).apply {
@@ -892,7 +909,11 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 memeSearchQuery = s?.toString() ?: ""
-                refreshMemePanel()
+                memePageLimit = 12
+                memeSearchRunnable?.let { handler.removeCallbacks(it) }
+                val r = Runnable { refreshMemePanel() }
+                memeSearchRunnable = r
+                handler.postDelayed(r, 180L)
             }
         })
         val abcBtn = TextView(this).apply {
@@ -921,7 +942,20 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val box = memeListContainer ?: return
         val d = resources.displayMetrics.density
         box.removeAllViews()
-        val cards = MemeStore.getLocalCards(memeSearchQuery)
+        val page = MemeStore.getCardsPaged(memeSearchQuery, memePageLimit)
+        val cards = page.items
+
+        if (cards.isEmpty() && !MemeStore.isLoadingRemote) {
+            box.addView(TextView(this).apply {
+                text = "No memes found. Type anything above to create a custom card!"
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFB0B7D1.toInt())
+                setPadding(0, (36 * d).toInt(), 0, 0)
+            })
+            return
+        }
+
         cards.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             pair.forEachIndexed { cIdx, card ->
@@ -962,16 +996,58 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 bottomMargin = (6 * d).toInt()
             })
         }
+
+        // Pulsing skeleton placeholder while Imgflip online meme templates finish loading.
+        if (MemeStore.isLoadingRemote) {
+            val skelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            repeat(2) { i ->
+                val skel = View(this).apply {
+                    background = pillDrawable(0xFF1E2440.toInt(), 0x33FFFFFF, 14f)
+                    alpha = 0.5f
+                }
+                android.animation.ObjectAnimator.ofFloat(skel, "alpha", 0.35f, 0.85f).apply {
+                    duration = 650L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+                skelRow.addView(skel, LinearLayout.LayoutParams(0, (82 * d).toInt(), 1f).apply {
+                    if (i == 0) marginEnd = (6 * d).toInt()
+                })
+            }
+            box.addView(skelRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (6 * d).toInt()
+            })
+        }
+
+        if (page.hasMore) {
+            val moreBtn = TextView(this).apply {
+                text = "Load more memes (+12)"
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = pillDrawable(0x33FFFFFF, accentColor(0), 14f)
+                setOnClickListener {
+                    memePageLimit += 12
+                    refreshMemePanel()
+                }
+            }
+            box.addView(moreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * d).toInt()).apply {
+                bottomMargin = (6 * d).toInt()
+            })
+        }
     }
 
     private fun sendMemeCard(card: MemeCard) {
         val ic = currentInputConnection ?: return
         val editorInfo = currentInputEditorInfo
-        val supportsPng = editorInfo != null && EditorInfoCompat.getContentMimeTypes(editorInfo).any { mime ->
-            ClipDescription.compareMimeTypes(mime, "image/png") || ClipDescription.compareMimeTypes(mime, "image/*")
+        val mime = MemeStore.mimeTypeFor(card)
+        val supportsImg = editorInfo != null && EditorInfoCompat.getContentMimeTypes(editorInfo).any { m ->
+            ClipDescription.compareMimeTypes(m, mime) || ClipDescription.compareMimeTypes(m, "image/*")
         }
 
-        if (!supportsPng) {
+        if (!supportsImg) {
             // Host field (like plain EditText) doesn't accept rich images -> send crisp text + emoji cleanly.
             ic.commitText("${card.title} ${card.emoji} ", 1)
             switchPanel(ActivePanel.KEYS)
@@ -983,7 +1059,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             val uri = MemeStore.prepareShareUri(this, card)
             handler.post {
                 if (uri != null) {
-                    val info = InputContentInfoCompat(uri, ClipDescription(card.title, arrayOf("image/png")), null)
+                    val info = InputContentInfoCompat(uri, ClipDescription(card.title, arrayOf(mime)), null)
                     val ok = InputConnectionCompat.commitContent(
                         ic, editorInfo, info,
                         InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null
@@ -1144,7 +1220,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val entries = clipboardStore.getAll()
         if (entries.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "Nothing copied yet. Copy any text to see it here!"
+                text = "Nothing copied yet. Copy text or images to keep them for 48h (passwords are never saved)."
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(0xFFB0B7D1.toInt())
@@ -1167,15 +1243,13 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 }
             }
             if (entry.kind == ClipKind.IMAGE && entry.imagePath != null) {
-                runCatching {
-                    val thumb = android.graphics.BitmapFactory.decodeFile(entry.imagePath)
-                    if (thumb != null) {
-                        val iv = android.widget.ImageView(this).apply {
-                            setImageBitmap(thumb)
-                            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                        }
-                        card.addView(iv, LinearLayout.LayoutParams((46 * d).toInt(), (46 * d).toInt()).apply { marginEnd = (8 * d).toInt() })
+                val thumb = clipboardStore.loadThumbnail(entry, (46 * d).toInt())
+                if (thumb != null) {
+                    val iv = android.widget.ImageView(this).apply {
+                        setImageBitmap(thumb)
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                     }
+                    card.addView(iv, LinearLayout.LayoutParams((46 * d).toInt(), (46 * d).toInt()).apply { marginEnd = (8 * d).toInt() })
                 }
             }
             val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1220,8 +1294,9 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val ic = currentInputConnection ?: return
         if (entry.kind == ClipKind.IMAGE) {
             val editorInfo = currentInputEditorInfo
+            val imgMime = if (entry.imagePath?.endsWith(".webp", true) == true) "image/webp" else "image/png"
             val supportsImg = editorInfo != null && EditorInfoCompat.getContentMimeTypes(editorInfo).any { mime ->
-                ClipDescription.compareMimeTypes(mime, "image/png") || ClipDescription.compareMimeTypes(mime, "image/*")
+                ClipDescription.compareMimeTypes(mime, imgMime) || ClipDescription.compareMimeTypes(mime, "image/*")
             }
             if (!supportsImg) {
                 Toast.makeText(this, "This box does not accept image paste", Toast.LENGTH_SHORT).show()
@@ -1229,7 +1304,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             }
             val uri = clipboardStore.getShareUri(entry)
             if (uri != null) {
-                val info = InputContentInfoCompat(uri, ClipDescription("Copied image", arrayOf("image/png")), null)
+                val info = InputContentInfoCompat(uri, ClipDescription("Copied image", arrayOf(imgMime)), null)
                 val ok = InputConnectionCompat.commitContent(
                     ic, editorInfo, info, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null
                 )

@@ -172,8 +172,6 @@ private fun StudioScreen() {
             shadow = Shadow(color = Color(0xCC000000), offset = Offset(0f, 1.5f), blurRadius = 5f)
         )
     }
-    val tabScroll = remember(activeTab) { androidx.compose.foundation.ScrollState(0) }
-
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -432,52 +430,60 @@ private fun StudioScreen() {
 
             Spacer(Modifier.height(8.dp))
 
-            // Scrollable tab content (resets cleanly to top when switching tabs)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(tabScroll)
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when (activeTab) {
-                    0 -> ColorMakerTab(
-                        settings = settings,
-                        selectedSlot = selectedColorSlot,
-                        onSelectSlot = { selectedColorSlot = it },
-                        onUpdate = { updateSettings(it) }
-                    )
-                    1 -> FeaturesTab(
-                        settings = settings,
-                        onUpdate = { updateSettings(it) },
-                        onClearWords = {
-                            KeyboardConfigStore.clearUserWords(ctx)
-                            PersonalCacheStore.clear(ctx)
-                            Toast.makeText(ctx, "Learned words & chat cache cleared", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    2 -> SetupAndTestTab(
-                        enabled = enabled,
-                        selected = selected,
-                        testChat = testChat,
-                        onTestChat = { testChat = it },
-                        testPin = testPin,
-                        onTestPin = { testPin = it },
-                        testPass = testPass,
-                        onTestPass = { testPass = it },
-                        onUpdateFound = { availableUpdate = it },
-                        onEnableClick = {
-                            runCatching { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-                                .onFailure { Toast.makeText(ctx, "Open Settings → Languages → Keyboard", Toast.LENGTH_SHORT).show() }
-                        },
-                        onSelectClick = {
-                            runCatching {
-                                (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+            // Scrollable tab content with smooth Crossfade transition (resets cleanly to top per tab)
+            androidx.compose.animation.Crossfade(
+                targetState = activeTab,
+                animationSpec = androidx.compose.animation.core.tween(180),
+                modifier = Modifier.weight(1f),
+                label = "studio_tab"
+            ) { tabIdx ->
+                val perTabScroll = remember(tabIdx) { androidx.compose.foundation.ScrollState(0) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(perTabScroll)
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when (tabIdx) {
+                        0 -> ColorMakerTab(
+                            settings = settings,
+                            selectedSlot = selectedColorSlot,
+                            onSelectSlot = { selectedColorSlot = it },
+                            onUpdate = { updateSettings(it) }
+                        )
+                        1 -> FeaturesTab(
+                            settings = settings,
+                            onUpdate = { updateSettings(it) },
+                            onClearWords = {
+                                KeyboardConfigStore.clearUserWords(ctx)
+                                PersonalCacheStore.clear(ctx)
+                                Toast.makeText(ctx, "Learned words & chat cache cleared", Toast.LENGTH_SHORT).show()
                             }
-                        }
-                    )
+                        )
+                        2 -> SetupAndTestTab(
+                            enabled = enabled,
+                            selected = selected,
+                            testChat = testChat,
+                            onTestChat = { testChat = it },
+                            testPin = testPin,
+                            onTestPin = { testPin = it },
+                            testPass = testPass,
+                            onTestPass = { testPass = it },
+                            onUpdateFound = { availableUpdate = it },
+                            onEnableClick = {
+                                runCatching { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+                                    .onFailure { Toast.makeText(ctx, "Open Settings → Languages → Keyboard", Toast.LENGTH_SHORT).show() }
+                            },
+                            onSelectClick = {
+                                runCatching {
+                                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+                                }
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
