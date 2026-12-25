@@ -1,0 +1,76 @@
+name: JawaharKeyboard
+options:
+  bundleIdPrefix: com.richainfotech
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+
+targets:
+  JawaharKeyboard:
+    type: application
+    platform: iOS
+    sources:
+      - path: JawaharKeyboard
+      - path: Shared
+    info:
+      path: JawaharKeyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Jawahar Keyboard
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: JawaharKeyboard/JawaharKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.richainfotech.jawaharkeyboard
+    dependencies:
+      - target: JawaharKeyboardExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.richainfotech.jawaharkeyboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  JawaharKeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: JawaharKeyboardExtension
+      - path: Shared
+    info:
+      path: JawaharKeyboardExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Jawahar Keyboard
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
+        NSExtension:
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+    entitlements:
+      path: JawaharKeyboardExtension/JawaharKeyboardExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.richainfotech.jawaharkeyboard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.richainfotech.jawaharkeyboard.keyboard
+        SKIP_INSTALL: YES

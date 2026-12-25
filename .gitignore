@@ -1,0 +1,27 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Release signing secrets
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# IDE / build outputs / local release binaries (uploaded via GitHub Releases)
+.idea/
+.kotlin/
+app/build/
+releases/

@@ -1,0 +1,281 @@
+import SwiftUI
+import UIKit
+
+struct PreviewKeyboardRepresentable: UIViewRepresentable {
+    let settings: KeyboardSettings
+    let onCommit: (String) -> Void
+    let onDelete: () -> Void
+    let onLang: (KeyboardLang) -> Void
+    @Binding var triggerSplash: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> RainbowKeyboardCanvasView {
+        let v = RainbowKeyboardCanvasView()
+        v.settings = settings
+        v.actionDelegate = context.coordinator
+        return v
+    }
+
+    func updateUIView(_ v: RainbowKeyboardCanvasView, context: Context) {
+        context.coordinator.parent = self
+        if v.settings != settings { v.settings = settings }
+        if context.coordinator.lastSplash != triggerSplash {
+            context.coordinator.lastSplash = triggerSplash
+            v.demoSplash()
+        }
+    }
+
+    final class Coordinator: NSObject, RainbowKeyboardActionDelegate {
+        var parent: PreviewKeyboardRepresentable
+        var lastSplash: Int = 0
+        init(_ parent: PreviewKeyboardRepresentable) { self.parent = parent }
+        func didCommitText(_ text: String) { parent.onCommit(text) }
+        func didDeleteChar() { parent.onDelete() }
+        func didEnter() { parent.onCommit(" ") }
+        func didMoveCursor(steps: Int) {}
+        func didToggleEmoji() { parent.onCommit("🌈") }
+        func didAdvanceInputMode() {}
+        func didToggleLanguage(_ next: KeyboardLang) { parent.onLang(next) }
+    }
+}
+
+struct ContentView: View {
+    @State private var settings = KeyboardConfigStore.load()
+    @State private var tab = 0
+    @State private var previewText = "Tap keys to splash! "
+    @State private var splashCounter = 0
+    @State private var testChat = ""
+    @State private var testEmail = ""
+
+    private var paletteGradient: LinearGradient {
+        LinearGradient(colors: settings.activePalette.map { Color(uiColor: $0) }, startPoint: .leading, endPoint: .trailing)
+    }
+
+    private func update(_ next: KeyboardSettings) {
+        settings = next
+        KeyboardConfigStore.save(next)
+    }
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.035, green: 0.043, blue: 0.082).ignoresSafeArea()
+            VStack(spacing: 10) {
+                // Header
+                HStack(spacing: 10) {
+                    if let img = Bundle.main.url(forResource: "richa_logo", withExtension: "png")
+                        .flatMap({ UIImage(contentsOfFile: $0.path) }) ?? UIImage(named: "richa_logo") {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 46, height: 46)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(paletteGradient, lineWidth: 1.5))
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Jawahar Keyboard")
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundStyle(paletteGradient)
+                        Text("Richa Infotech • iPhone Edition")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(white: 0.72))
+                    }
+                    Spacer()
+                    Button("Splash!") { splashCounter += 1 }
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(paletteGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .padding(.horizontal, 14)
+
+                // Live preview card
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(previewText.isEmpty ? "Tap keys below…" : previewText)
+                            .font(.system(size: 13))
+                            .foregroundColor(previewText.isEmpty ? .gray : .white)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Reset") { previewText = "" }
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(Color(red: 0.5, green: 0.87, blue: 0.92))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+
+                    PreviewKeyboardRepresentable(
+                        settings: settings,
+                        onCommit: { txt in
+                            let out = (settings.language == .english && settings.fontStyle != .normal) ? settings.fontStyle.transform(txt) : txt
+                            previewText = String((previewText + out).suffix(60))
+                        },
+                        onDelete: { if !previewText.isEmpty { previewText.removeLast() } },
+                        onLang: { l in var n = settings; n.language = l; update(n) },
+                        triggerSplash: $splashCounter
+                    )
+                    .frame(height: 210)
+
+                    Text("Made by Jawahar with ❤")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(paletteGradient)
+                        .padding(.vertical, 5)
+                }
+                .background(Color(red: 0.06, green: 0.075, blue: 0.145))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(paletteGradient, lineWidth: 1.2))
+                .padding(.horizontal, 12)
+
+                // Tabs
+                HStack(spacing: 8) {
+                    ForEach([(0, "🎨 Themes"), (1, "⌨ Features"), (2, "📱 Setup")], id: \.0) { idx, title in
+                        Button {
+                            tab = idx
+                        } label: {
+                            Text(title)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(tab == idx ? AnyShapeStyle(paletteGradient) : AnyShapeStyle(Color(red: 0.10, green: 0.12, blue: 0.21)))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if tab == 0 {
+                            themesTab
+                        } else if tab == 1 {
+                            featuresTab
+                        } else {
+                            setupTab
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.bottom, 20)
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var themesTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Preset Themes (16 Styles • Fire, Space, Matrix & more)")
+                .font(.system(size: 14, weight: .bold)).foregroundColor(.white)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(KbTheme.allCases) { t in
+                    let isSel = settings.theme == t
+                    Button {
+                        var n = settings; n.theme = t; update(n)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(LinearGradient(colors: t.hexColors.map { Color(uiColor: UIColor.fromHex($0)) }, startPoint: .leading, endPoint: .trailing))
+                                .frame(height: 18)
+                            Text(isSel ? "✓ \(t.label)" : t.label)
+                                .font(.system(size: 12, weight: isSel ? .bold : .medium))
+                                .foregroundColor(.white)
+                        }
+                        .padding(9)
+                        .background(Color(red: 0.10, green: 0.12, blue: 0.22))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSel ? Color.white : Color.white.opacity(0.16), lineWidth: isSel ? 2 : 1))
+                    }
+                }
+            }
+
+            Group {
+                Text("Wave Pattern").font(.caption).foregroundColor(.gray)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(WaveStyle.allCases, id: \.self) { ws in
+                            chip(ws.label, active: settings.waveStyle == ws) { var n = settings; n.waveStyle = ws; update(n) }
+                        }
+                    }
+                }
+                Text("Key Color Mode").font(.caption).foregroundColor(.gray)
+                HStack {
+                    ForEach(KeyColorMode.allCases, id: \.self) { km in
+                        chip(km.label, active: settings.keyColorMode == km) { var n = settings; n.keyColorMode = km; update(n) }
+                    }
+                }
+                Text("Splash Effect").font(.caption).foregroundColor(.gray)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(SplashStyle.allCases, id: \.self) { sp in
+                            chip(sp.label, active: settings.splashStyle == sp) { var n = settings; n.splashStyle = sp; update(n) }
+                        }
+                    }
+                }
+                Toggle("Tap Changes Color", isOn: Binding(get: { settings.tapColorShift }, set: { var n = settings; n.tapColorShift = $0; update(n) })).foregroundColor(.white)
+                VStack(alignment: .leading) {
+                    Text("Wave Speed: \(String(format: "%.1fx", settings.waveSpeed))").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.waveSpeed) }, set: { var n = settings; n.waveSpeed = CGFloat($0); update(n) }), in: 0...2.4)
+                }
+                VStack(alignment: .leading) {
+                    Text("Keyboard Height: \(settings.heightPercent)%").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.heightPercent) }, set: { var n = settings; n.heightPercent = Int($0); update(n) }), in: 68...135, step: 1)
+                }
+            }
+        }
+        .padding(14).background(Color(red: 0.075, green: 0.086, blue: 0.165)).clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var featuresTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Language & Fonts").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
+            HStack {
+                ForEach(KeyboardLang.allCases, id: \.self) { l in
+                    chip(l.label, active: settings.language == l) { var n = settings; n.language = l; update(n) }
+                }
+            }
+            HStack {
+                ForEach(EnglishDialect.allCases, id: \.self) { d in
+                    chip(d.label, active: settings.englishDialect == d) { var n = settings; n.englishDialect = d; update(n) }
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(FontStyle.allCases, id: \.self) { fs in
+                        chip("\(fs.label) (\(fs.transform("Abc")))", active: settings.fontStyle == fs) { var n = settings; n.fontStyle = fs; update(n) }
+                    }
+                }
+            }
+            Toggle("Number Row (1–0)", isOn: Binding(get: { settings.showNumberRow }, set: { var n = settings; n.showNumberRow = $0; update(n) })).foregroundColor(.white)
+            Toggle("Auto-Correct (gile → file)", isOn: Binding(get: { settings.autoCorrect }, set: { var n = settings; n.autoCorrect = $0; update(n) })).foregroundColor(.white)
+            Toggle("Grammar Check", isOn: Binding(get: { settings.grammarCheck }, set: { var n = settings; n.grammarCheck = $0; update(n) })).foregroundColor(.white)
+            Toggle("Haptic Vibration", isOn: Binding(get: { settings.hapticEnabled }, set: { var n = settings; n.hapticEnabled = $0; update(n) })).foregroundColor(.white)
+        }
+        .padding(14).background(Color(red: 0.075, green: 0.086, blue: 0.165)).clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var setupTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Enable on iPhone (Settings Steps)").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
+            Text("1. Open iPhone Settings → General → Keyboard → Keyboards\n2. Tap \"Add New Keyboard…\" → Select Jawahar Keyboard\n3. Tap Jawahar Keyboard → Turn ON \"Allow Full Access\" (for haptics, 48h text clipboard paste & email memory)\n4. Tap the 🌐 key on your keyboard to switch to Jawahar Keyboard, and use the EN / EN→हि / हि chip above the keys to switch languages!")
+                .font(.system(size: 12.5)).foregroundColor(Color(white: 0.8))
+            TextField("Test typing / Hinglish / Suggestions…", text: $testChat)
+                .padding(10).background(Color(red: 0.10, green: 0.12, blue: 0.22)).cornerRadius(10).foregroundColor(.white)
+            TextField("Test email (@gmail.com chips)…", text: $testEmail)
+                .keyboardType(.emailAddress).textInputAutocapitalization(.never)
+                .padding(10).background(Color(red: 0.10, green: 0.12, blue: 0.22)).cornerRadius(10).foregroundColor(.white)
+            Text("Note: On iPhone, updates are distributed via TestFlight or the App Store (Apple prohibits self-updating IPA downloads).")
+                .font(.system(size: 11)).foregroundColor(.gray)
+        }
+        .padding(14).background(Color(red: 0.075, green: 0.086, blue: 0.165)).clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func chip(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 12, weight: active ? .bold : .medium))
+                .foregroundColor(active ? .black : .white)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(active ? Color.cyan : Color(red: 0.13, green: 0.15, blue: 0.26))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
