@@ -113,6 +113,18 @@ enum KeyColorMode: String, CaseIterable, Codable {
     }
 }
 
+enum GlassPreset: String, CaseIterable, Codable {
+    case liquidGlass, frostedBlur, glossyGlass, cleanMinimal
+    var label: String {
+        switch self {
+        case .liquidGlass: return "Liquid Glass"
+        case .frostedBlur: return "Frosted Blur"
+        case .glossyGlass: return "Glossy Glass"
+        case .cleanMinimal: return "Clean Minimal"
+        }
+    }
+}
+
 enum SplashStyle: String, CaseIterable, Codable {
     case waterDrop, wavePulse, rainbowRing, neonBurst
     var label: String {
@@ -277,6 +289,23 @@ struct KeyboardSettings: Codable, Equatable {
     var language: KeyboardLang = .english
     var englishDialect: EnglishDialect = .us
     var fontStyle: FontStyle = .normal
+    // Liquid Glass & Frosted Blur controls
+    var glassPreset: GlassPreset = .liquidGlass
+    var blurStrength: Int = 65
+    var glassOpacity: Int = 78
+    var glossIntensity: Int = 80
+    // Complete animation controls (master OFF truly stops CADisplayLink)
+    var animationsEnabled: Bool = true
+    var animWaveRipple: Bool = true
+    var animSparkles: Bool = true
+    var animBgMotion: Bool = true
+    var animKeyPop: Bool = true
+    var animSpeed: CGFloat = 1.0
+    var animIntensity: Int = 85
+    // Precision typing accuracy controls
+    var precisionTouchMode: Bool = true
+    var smartProximityAutoCorrect: Bool = true
+    var updatedAt: TimeInterval = 0
 
     var activePalette: [UIColor] {
         let src = (theme == .customMaker && customColorsHex.count >= 2) ? customColorsHex : theme.hexColors
@@ -286,24 +315,36 @@ struct KeyboardSettings: Codable, Equatable {
 
 final class KeyboardConfigStore {
     static let appGroup = "group.com.richainfotech.jawaharkeyboard"
-    private static let keySettings = "jawahar_kb_settings_v1"
+    private static let keySettings = "jawahar_kb_settings_v2"
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard
     }
 
+    private static func decode(from ud: UserDefaults?) -> KeyboardSettings? {
+        guard let data = ud?.data(forKey: keySettings) else { return nil }
+        return try? JSONDecoder().decode(KeyboardSettings.self, from: data)
+    }
+
+    /// Reads newest settings between App Group and local UserDefaults.standard so free
+    /// Sideloadly installs (which may strip App Groups) always persist in-keyboard changes!
     static func load() -> KeyboardSettings {
-        guard let data = defaults.data(forKey: keySettings),
-              let decoded = try? JSONDecoder().decode(KeyboardSettings.self, from: data) else {
-            return KeyboardSettings()
+        let local = decode(from: .standard)
+        let shared = decode(from: UserDefaults(suiteName: appGroup))
+        switch (local, shared) {
+        case let (l?, s?): return l.updatedAt >= s.updatedAt ? l : s
+        case let (l?, nil): return l
+        case let (nil, s?): return s
+        case (nil, nil): return KeyboardSettings()
         }
-        return decoded
     }
 
     static func save(_ s: KeyboardSettings) {
-        if let data = try? JSONEncoder().encode(s) {
-            defaults.set(data, forKey: keySettings)
-        }
+        var stamped = s
+        stamped.updatedAt = Date().timeIntervalSince1970
+        guard let data = try? JSONEncoder().encode(stamped) else { return }
+        UserDefaults.standard.set(data, forKey: keySettings)
+        UserDefaults(suiteName: appGroup)?.set(data, forKey: keySettings)
     }
 }
 

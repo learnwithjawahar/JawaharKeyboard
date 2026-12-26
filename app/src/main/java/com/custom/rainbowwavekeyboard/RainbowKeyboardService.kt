@@ -3,12 +3,15 @@ package com.custom.rainbowwavekeyboard
 import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -36,7 +39,7 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.emoji2.emojipicker.EmojiPickerView
 
-private enum class ActivePanel { KEYS, EMOJI, MEME, FONTS, CLIPBOARD, EDIT, THEME }
+private enum class ActivePanel { KEYS, EMOJI, MEME, FONTS, CLIPBOARD, EDIT, THEME, QUICK_SETTINGS }
 
 class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
@@ -72,6 +75,22 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     private var editPanel: LinearLayout? = null
     private var themePanel: LinearLayout? = null
     private var themeContentContainer: LinearLayout? = null
+    private var quickSettingsPanel: LinearLayout? = null
+    private var quickSettingsContainer: LinearLayout? = null
+    private var backdropView: View? = null
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "user_words") return@OnSharedPreferenceChangeListener
+        handler.post {
+            settings = KeyboardConfigStore.load(this)
+            applyThemeChrome()
+            keysView?.settings = settings
+            if (activePanel == ActivePanel.QUICK_SETTINGS) refreshQuickSettingsPanel()
+            if (activePanel == ActivePanel.THEME) refreshThemePanel()
+            rebuildToolbar()
+            refreshSuggestionsBar()
+        }
+    }
 
     private var activePanel = ActivePanel.KEYS
     private var showingToolsOverride = false
@@ -95,6 +114,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         userWords = KeyboardConfigStore.loadUserWords(this)
         WordEngine.initAsync(this)
         clipboardStore = ClipboardStore(this)
+        KeyboardConfigStore.registerListener(this, prefListener)
         clipboardStore.startListening {
             if (activePanel == ActivePanel.CLIPBOARD) {
                 handler.post { refreshClipboardPanel() }
@@ -149,14 +169,31 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeightPx(ActivePanel.KEYS))
         }
 
-        val kv = RainbowKeysView(this, this).apply { this.settings = this@RainbowKeyboardService.settings }
+        val kv = RainbowKeysView(this, this).apply {
+            this.settings = this@RainbowKeyboardService.settings
+            this.borderTieProvider = { a, b ->
+                WordEngine.borderPrefixTieScore(
+                    prefixRaw = currentWord.toString(),
+                    a = a,
+                    b = b,
+                    language = settings.language,
+                    dialect = settings.englishDialect,
+                    userWords = userWords
+                )
+            }
+        }
+        val blurBackdrop = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
+        }
         val ePanel = buildEmojiPanel()
         val mPanel = buildMemePanel()
         val fPanel = buildFontsPanel()
         val cPanel = buildClipboardPanel()
         val edPanel = buildEditPanel()
         val thPanel = buildThemePanel()
+        val qsPanel = buildQuickSettingsPanel()
 
+        stack.addView(blurBackdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(kv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(ePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(mPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -164,6 +201,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         stack.addView(cPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(edPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(thPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stack.addView(qsPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Branding footer centered cleanly between Android 17's ⌄ and 🌐 icons.
         val footer = FrameLayout(this).apply {
@@ -210,7 +248,10 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         clipboardPanel = cPanel
         editPanel = edPanel
         themePanel = thPanel
+        quickSettingsPanel = qsPanel
+        backdropView = blurBackdrop
 
+        applyBackdropBlur()
         applyFooterRainbowShader()
         rebuildToolbar()
         switchPanel(ActivePanel.KEYS)
@@ -236,6 +277,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     override fun onDestroy() {
         emojiSearchRunnable?.let { handler.removeCallbacks(it) }
         memeSearchRunnable?.let { handler.removeCallbacks(it) }
+        KeyboardConfigStore.unregisterListener(this, prefListener)
         PersonalCacheStore.saveNow(this)
         clipboardStore.stopListening()
         super.onDestroy()
@@ -326,10 +368,27 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    private fun applyBackdropBlur() {
+        val bv = backdropView ?: return
+        bv.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
+        val radius = (settings.blurStrength / 100f) * 34f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            bv.setRenderEffect(
+                if (radius >= 1f && settings.glassPreset != GlassPreset.CLEAN_MINIMAL) {
+                    RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                } else null
+            )
+            bv.alpha = if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) 0.18f else 0.72f
+        } else {
+            bv.alpha = if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) 0.18f else (0.35f + (settings.blurStrength / 100f) * 0.35f)
+        }
+    }
+
     private fun applyThemeChrome() {
         rootContainer?.setBackgroundColor(settings.theme.bgBase)
         footerBar?.setBackgroundColor(settings.theme.bgBase)
         topGlowDivider?.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
+        applyBackdropBlur()
         applyFooterRainbowShader()
         panelStack?.layoutParams = panelStack?.layoutParams?.apply {
             height = panelHeightPx(activePanel)
@@ -350,6 +409,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         clipboardPanel?.visibility = if (panel == ActivePanel.CLIPBOARD) View.VISIBLE else View.GONE
         editPanel?.visibility = if (panel == ActivePanel.EDIT) View.VISIBLE else View.GONE
         themePanel?.visibility = if (panel == ActivePanel.THEME) View.VISIBLE else View.GONE
+        quickSettingsPanel?.visibility = if (panel == ActivePanel.QUICK_SETTINGS) View.VISIBLE else View.GONE
         panelStack?.layoutParams = panelStack?.layoutParams?.apply {
             height = panelHeightPx(panel)
         }
@@ -360,6 +420,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 refreshClipboardPanel()
             }
             ActivePanel.THEME -> refreshThemePanel()
+            ActivePanel.QUICK_SETTINGS -> refreshQuickSettingsPanel()
             ActivePanel.FONTS -> refreshFontsPanel()
             ActivePanel.MEME -> {
                 MemeStore.ensureRemoteLoaded {
@@ -428,7 +489,9 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 settings = settings.copy(soundEnabled = !settings.soundEnabled)
                 persistAndApplySettings()
             },
-            Triple("⚙", "Studio") { openStudioSettings() }
+            Triple("⚙", "Quick") {
+                switchPanel(if (activePanel == ActivePanel.QUICK_SETTINGS) ActivePanel.KEYS else ActivePanel.QUICK_SETTINGS)
+            }
         )
 
         items.forEachIndexed { idx, (label, tag, onClick) ->
@@ -439,6 +502,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 (tag == "Color" && activePanel == ActivePanel.THEME) ||
                 (tag == "Clip" && activePanel == ActivePanel.CLIPBOARD) ||
                 (tag == "Edit" && activePanel == ActivePanel.EDIT) ||
+                (tag == "Quick" && activePanel == ActivePanel.QUICK_SETTINGS) ||
                 (tag == "Lang" && settings.language != KeyboardLang.ENGLISH)
 
             val chip = TextView(this).apply {
@@ -1509,6 +1573,132 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }
     }
 
+    // ---- In-Keyboard Quick Settings Drawer (Animations ON/OFF + Glass/Blur + Accuracy) ----
+
+    private fun buildQuickSettingsPanel(): LinearLayout {
+        val d = resources.displayMetrics.density
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(0xE80A0C1B.toInt())
+            setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, (4 * d).toInt())
+        }
+        hdr.addView(TextView(this).apply {
+            text = "Quick Controls (Glass • Anim • Accuracy)"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        hdr.addView(TextView(this).apply {
+            text = "Studio ↗"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (4 * d).toInt())
+            background = pillDrawable(0x447C4DFF, 0xAA7C4DFF.toInt(), 12f)
+            setOnClickListener { openStudioSettings() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (28 * d).toInt()).apply { marginEnd = (6 * d).toInt() })
+        hdr.addView(TextView(this).apply {
+            text = "Done"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding((12 * d).toInt(), (4 * d).toInt(), (12 * d).toInt(), (4 * d).toInt())
+            background = pillDrawable(accentColor(0), 0x88FFFFFF.toInt(), 12f)
+            setOnClickListener { switchPanel(ActivePanel.KEYS) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (28 * d).toInt()))
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        root.addView(hdr)
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        quickSettingsContainer = content
+        return root
+    }
+
+    private fun refreshQuickSettingsPanel() {
+        val box = quickSettingsContainer ?: return
+        val d = resources.displayMetrics.density
+        box.removeAllViews()
+
+        fun addToggle(label: String, active: Boolean, onTap: () -> Unit) {
+            val row = TextView(this).apply {
+                text = if (active) "✓ $label  (ON)" else "○ $label  (OFF)"
+                textSize = 12.5f
+                gravity = Gravity.CENTER_VERTICAL
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (active) Color.WHITE else 0xFFA5AECB.toInt())
+                setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
+                background = pillDrawable(
+                    if (active) 0x8800B8D4.toInt() else 0xFF141830.toInt(),
+                    if (active) 0xFF00E5FF.toInt() else 0x44FFFFFF,
+                    12f
+                )
+                setOnClickListener { onTap(); refreshQuickSettingsPanel() }
+            }
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (6 * d).toInt()
+            })
+        }
+
+        addToggle("Enable Animations (Master Switch)", settings.animationsEnabled) {
+            settings = settings.copy(animationsEnabled = !settings.animationsEnabled)
+            persistAndApplySettings()
+        }
+
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val glassRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        GlassPreset.values().forEachIndexed { idx, gp ->
+            val sel = settings.glassPreset == gp
+            val c = accentColor(idx)
+            glassRow.addView(TextView(this).apply {
+                text = gp.label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (sel) RainbowColorEngine.contrastTextColor(c) else Color.WHITE)
+                setPadding((11 * d).toInt(), (6 * d).toInt(), (11 * d).toInt(), (6 * d).toInt())
+                background = pillDrawable(if (sel) c else 0x26FFFFFF, RainbowColorEngine.withAlpha(c, 165), 14f)
+                setOnClickListener {
+                    settings = settings.copy(glassPreset = gp)
+                    persistAndApplySettings()
+                    refreshQuickSettingsPanel()
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (32 * d).toInt()).apply { marginEnd = (6 * d).toInt() })
+        }
+        hs.addView(glassRow)
+        box.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = (6 * d).toInt()
+        })
+
+        if (settings.animationsEnabled) {
+            addToggle("Wave / Ripple Effect", settings.animWaveRipple) {
+                settings = settings.copy(animWaveRipple = !settings.animWaveRipple); persistAndApplySettings()
+            }
+            addToggle("Sparkles / Particles", settings.animSparkles) {
+                settings = settings.copy(animSparkles = !settings.animSparkles); persistAndApplySettings()
+            }
+            addToggle("Background Rainbow Motion", settings.animBgMotion) {
+                settings = settings.copy(animBgMotion = !settings.animBgMotion); persistAndApplySettings()
+            }
+            addToggle("Key Press Pop / Glow", settings.animKeyPop) {
+                settings = settings.copy(animKeyPop = !settings.animKeyPop); persistAndApplySettings()
+            }
+        }
+        addToggle("Precision Touch (Fix M↔N)", settings.precisionTouchMode) {
+            settings = settings.copy(precisionTouchMode = !settings.precisionTouchMode); persistAndApplySettings()
+        }
+        addToggle("Smart Proximity Auto-Correct", settings.smartProximityAutoCorrect) {
+            settings = settings.copy(smartProximityAutoCorrect = !settings.smartProximityAutoCorrect); persistAndApplySettings()
+        }
+    }
+
     private fun triggerVoiceInput() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         val i = Intent(this, VoiceInputActivity::class.java).apply {
@@ -1559,7 +1749,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         if (isBoundary && currentWord.isNotEmpty() && !isPasswordField && !isNoSuggestionsField && settings.fontStyle == FontStyle.NORMAL) {
             val raw = currentWord.toString()
             if (settings.language == KeyboardLang.HINGLISH) {
-                val hindi = HinglishEngine.primary(raw)
+                val hindi = HinglishEngine.primary(raw, settings.smartProximityAutoCorrect)
                 if (hindi != raw) {
                     ic.deleteSurroundingText(raw.length, 0)
                     ic.commitText(hindi + text, 1)
@@ -1573,7 +1763,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                     refreshSuggestionsBar()
                     return
                 }
-            } else if (settings.language == KeyboardLang.ENGLISH && settings.autoCorrect && !isEmailField) {
+            } else if (settings.language == KeyboardLang.ENGLISH && settings.autoCorrect && settings.smartProximityAutoCorrect && !isEmailField) {
                 val fixed = WordEngine.bestAutoCorrect(raw, settings.englishDialect, userWords)
                 if (fixed != null && fixed != raw) {
                     ic.deleteSurroundingText(raw.length, 0)
@@ -1680,7 +1870,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val ic = currentInputConnection ?: return
         if (currentWord.isNotEmpty() && settings.language == KeyboardLang.HINGLISH && !isPasswordField) {
             val raw = currentWord.toString()
-            val hindi = HinglishEngine.primary(raw)
+            val hindi = HinglishEngine.primary(raw, settings.smartProximityAutoCorrect)
             if (hindi != raw) {
                 ic.deleteSurroundingText(raw.length, 0)
                 ic.commitText(hindi, 1)

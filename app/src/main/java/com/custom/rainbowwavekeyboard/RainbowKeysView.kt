@@ -1,6 +1,8 @@
 package com.custom.rainbowwavekeyboard
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -109,6 +111,7 @@ private class ActivePointer(
     var altRunnable: Runnable? = null
     var delRunnable: Runnable? = null
     var longPressFired: Boolean = false
+    var committedOnRollover: Boolean = false
     var delRepeatCount: Int = 0
 }
 
@@ -119,10 +122,28 @@ class RainbowKeysView(
 
     var settings: KeyboardSettings = KeyboardConfigStore.load(context)
         set(value) {
+            val prev = field
             field = value
-            if (width > 0 && height > 0) buildKeys()
-            postInvalidateOnAnimation()
+            animState = AnimationState.from(value)
+            if (!animState.isMasterOn) clearTransientEffects()
+            else {
+                if (!animState.waveRippleActive) { ripples.clear(); neighborWaves.clear() }
+                if (!animState.sparklesActive) particles.clear()
+                if (!animState.keyPopActive) flashes.clear()
+            }
+            val layoutChanged = prev.showNumberRow != value.showNumberRow ||
+                prev.oneHandedMode != value.oneHandedMode ||
+                prev.language != value.language ||
+                prev.englishDialect != value.englishDialect
+            if (layoutChanged && width > 0 && height > 0) buildKeys()
+            if (animState.needsFrameLoop(hasTransientEffects())) scheduleNextFrame()
+            else invalidate()
         }
+
+    /** Optional dynamic border tie-breaker supplied by RainbowKeyboardService. */
+    var borderTieProvider: ((Char, Char) -> Int)? = null
+
+    private var animState: AnimationState = AnimationState.from(settings)
 
     var page: KeyboardPage = KeyboardPage.ALPHA
         set(value) {
@@ -165,6 +186,7 @@ class RainbowKeysView(
     }
 
     private val keys = mutableListOf<KeyDef>()
+    private val keyHitboxes = mutableListOf<KeyHitbox>()
     private val sideControls = mutableListOf<KeyDef>()
     private val pointers = HashMap<Int, ActivePointer>()
     private val ripples = mutableListOf<SplashRipple>()
@@ -230,6 +252,22 @@ class RainbowKeysView(
     }
     private val popupPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tempRect = RectF()
+    private val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val touchSlopPx = 12f * d
+
+    // Pre-baked 96x96 frosted glass noise tile (zero per-frame allocations on API 29-30 fallback).
+    private val frostedGrainShader: BitmapShader by lazy {
+        val sz = 96
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val rng = Random(42)
+        val px = IntArray(sz * sz) {
+            val v = rng.nextInt(190, 256)
+            val a = rng.nextInt(4, 15)
+            Color.argb(a, v, v, v)
+        }
+        bmp.setPixels(px, 0, sz, 0, 0, sz, sz)
+        BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
 
     private val alternatesMap: Map<String, List<String>> = mapOf(
         "q" to listOf("1"),
@@ -284,11 +322,27 @@ class RainbowKeysView(
         super.onVisibilityChanged(changedView, visibility)
         if (visibility == VISIBLE) {
             lastFrameMs = System.currentTimeMillis()
-            scheduleNextFrame()
+            if (animState.needsFrameLoop(hasTransientEffects())) scheduleNextFrame()
+            else invalidate()
         } else {
             cancelAllPointers()
         }
     }
+
+    private fun clearTransientEffects() {
+        ripples.clear()
+        particles.clear()
+        neighborWaves.clear()
+        flashes.clear()
+        glideTrail.clear()
+        targetTapHueShift = displayedTapHueShift
+    }
+
+    private fun hasTransientEffects(): Boolean =
+        ripples.isNotEmpty() || particles.isNotEmpty() || neighborWaves.isNotEmpty() ||
+            flashes.isNotEmpty() || glideTrail.isNotEmpty() ||
+            abs(targetTapHueShift - displayedTapHueShift) > 0.25f ||
+            (cursorSwipeBadgeText != null && System.currentTimeMillis() < cursorSwipeBadgeUntil)
 
     override fun onDetachedFromWindow() {
         cancelAllPointers()
@@ -321,6 +375,7 @@ class RainbowKeysView(
 
     private fun buildKeys() {
         keys.clear()
+        keyHitboxes.clear()
         sideControls.clear()
         val totalW = width.toFloat()
         val totalH = height.toFloat()
@@ -411,11 +466,17 @@ class RainbowKeysView(
             val isHomeRowEn = page == KeyboardPage.ALPHA &&
                 isLatinAlpha &&
                 tokens.size == 9 && tokens.first() == "a"
-            val sideInset = if (isHomeRowEn) kwTotal * 0.048f else 0f
+            val isBottomAlphaEn = page == KeyboardPage.ALPHA &&
+                isLatinAlpha &&
+                tokens.size == 9 && tokens.first() == "SHIFT"
+            // Calibrated Gboard/HeliBoard stagger: Q-P 10x1.0u, A-L 0.5u inset, Z-M widened (1.02u) for N/M comfort.
+            val sideInset = if (isHomeRowEn) kwTotal * 0.050f else 0f
             val rowW = kwTotal - sideInset * 2f
 
-            fun tokenUnits(tok: String): Float = when (tok) {
-                "SHIFT", "DEL", "SYM1", "SYM2", "HIMORE" -> 1.48f
+            fun tokenUnits(tok: String): Float = when {
+                isBottomAlphaEn && (tok == "SHIFT" || tok == "DEL") -> 1.43f
+                isBottomAlphaEn -> 1.02f
+                tok in listOf("SHIFT", "DEL", "SYM1", "SYM2", "HIMORE") -> 1.48f
                 else -> 1f
             }
 
@@ -509,6 +570,11 @@ class RainbowKeysView(
             )
             bx += bw
         }
+
+        // Sync pure-Kotlin precision hitboxes with exact rendered rectangles.
+        keys.forEach { k ->
+            keyHitboxes.add(KeyHitbox(keyUniqueId(k), k.label, k.action, k.rect.left, k.rect.top, k.rect.right, k.rect.bottom, k.isLetter))
+        }
     }
 
     private fun buildNumericPad(kb: RectF, padX: Float, padY: Float, topPad: Float, botPad: Float) {
@@ -541,16 +607,20 @@ class RainbowKeysView(
                 )
             }
         }
+        keys.forEach { k ->
+            keyHitboxes.add(KeyHitbox(keyUniqueId(k), k.label, k.action, k.rect.left, k.rect.top, k.rect.right, k.rect.bottom, k.isLetter))
+        }
     }
 
     private fun keyUniqueId(k: KeyDef): String = "${k.action}_${k.index}"
 
     private fun spawnSplash(x: Float, y: Float, key: KeyDef? = null, advanceColor: Boolean = true) {
+        if (!animState.isMasterOn) return
         val now = System.currentTimeMillis()
         lastTapNx = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
         lastTapNy = (y / height.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-        if (advanceColor && settings.tapColorShift) {
+        if (advanceColor && settings.tapColorShift && animState.bgMotionActive) {
             targetTapHueShift += settings.tapShiftStep
         }
 
@@ -568,61 +638,66 @@ class RainbowKeysView(
             lastTapNy = lastTapNy
         )
 
-        if (key != null) {
+        if (key != null && animState.keyPopActive) {
             flashes[keyUniqueId(key)] = KeyFlash(keyUniqueId(key), splashColor, now)
         }
 
-        val intensity = settings.splashIntensity
-        val maxR = (130f + 70f * intensity) * d
-        val dur = when (settings.splashStyle) {
-            SplashStyle.WATER_DROP -> 760L
-            SplashStyle.WAVE_PULSE -> 820L
-            SplashStyle.RAINBOW_RING -> 700L
-            SplashStyle.NEON_BURST -> 620L
-        }
-        ripples.add(SplashRipple(x, y, now, dur, splashColor, maxR, Random.nextFloat() * 100f))
-        if (ripples.size > 8) ripples.removeAt(0)
+        val intensity = settings.splashIntensity * animState.effectiveIntensity
+        if (animState.waveRippleActive && intensity > 0.02f) {
+            val maxR = (130f + 70f * intensity) * d
+            val dur = when (settings.splashStyle) {
+                SplashStyle.WATER_DROP -> 760L
+                SplashStyle.WAVE_PULSE -> 820L
+                SplashStyle.RAINBOW_RING -> 700L
+                SplashStyle.NEON_BURST -> 620L
+            }
+            ripples.add(SplashRipple(x, y, now, dur, splashColor, maxR, Random.nextFloat() * 100f))
+            if (ripples.size > 8) ripples.removeAt(0)
 
-        if (settings.splashStyle == SplashStyle.WAVE_PULSE || settings.splashStyle == SplashStyle.WATER_DROP) {
-            val waveMax = width * (if (settings.splashStyle == SplashStyle.WAVE_PULSE) 0.85f else 0.40f)
-            neighborWaves.add(NeighborWave(x, y, splashColor, now, waveMax))
-            if (neighborWaves.size > 4) neighborWaves.removeAt(0)
-        }
-
-        val count = when (settings.splashStyle) {
-            SplashStyle.WATER_DROP -> (11 * intensity).toInt().coerceIn(6, 18)
-            SplashStyle.WAVE_PULSE -> (8 * intensity).toInt().coerceIn(5, 14)
-            SplashStyle.RAINBOW_RING -> (12 * intensity).toInt().coerceIn(6, 18)
-            SplashStyle.NEON_BURST -> (14 * intensity).toInt().coerceIn(8, 22)
-        }
-        val kind = when (settings.splashStyle) {
-            SplashStyle.WATER_DROP, SplashStyle.WAVE_PULSE -> 0
-            SplashStyle.RAINBOW_RING -> 1
-            SplashStyle.NEON_BURST -> 2
+            if (settings.splashStyle == SplashStyle.WAVE_PULSE || settings.splashStyle == SplashStyle.WATER_DROP) {
+                val waveMax = width * (if (settings.splashStyle == SplashStyle.WAVE_PULSE) 0.85f else 0.40f)
+                neighborWaves.add(NeighborWave(x, y, splashColor, now, waveMax))
+                if (neighborWaves.size > 4) neighborWaves.removeAt(0)
+            }
         }
 
-        for (i in 0 until count) {
-            val ang = (2.0 * PI * i / count) + Random.nextDouble(-0.22, 0.22)
-            val spd = (2.2f + Random.nextFloat() * 5.2f * intensity) * d
-            val pColor = if (i % 3 == 0) splashColor else RainbowColorEngine.shiftHue(splashColor, (i * 29f) % 360f)
-            particles.add(
-                WaterParticle(
-                    x = x + (cos(ang) * 4f * d).toFloat(),
-                    y = y + (sin(ang) * 4f * d).toFloat(),
-                    vx = (cos(ang) * spd).toFloat(),
-                    vy = (sin(ang) * spd - (if (kind == 0) 2.2f else 0.6f) * d).toFloat(),
-                    color = pColor,
-                    size = (2.8f + Random.nextFloat() * 3.8f) * d,
-                    startMs = now,
-                    lifeMs = (500L + Random.nextLong(260L)),
-                    kind = if (kind == 2 && i % 2 == 0) 0 else kind
+        if (animState.sparklesActive && intensity > 0.02f) {
+            val count = when (settings.splashStyle) {
+                SplashStyle.WATER_DROP -> (11 * intensity).toInt().coerceIn(4, 18)
+                SplashStyle.WAVE_PULSE -> (8 * intensity).toInt().coerceIn(4, 14)
+                SplashStyle.RAINBOW_RING -> (12 * intensity).toInt().coerceIn(5, 18)
+                SplashStyle.NEON_BURST -> (14 * intensity).toInt().coerceIn(6, 22)
+            }
+            val kind = when (settings.splashStyle) {
+                SplashStyle.WATER_DROP, SplashStyle.WAVE_PULSE -> 0
+                SplashStyle.RAINBOW_RING -> 1
+                SplashStyle.NEON_BURST -> 2
+            }
+
+            for (i in 0 until count) {
+                val ang = (2.0 * PI * i / count) + Random.nextDouble(-0.22, 0.22)
+                val spd = (2.2f + Random.nextFloat() * 5.2f * intensity) * d
+                val pColor = if (i % 3 == 0) splashColor else RainbowColorEngine.shiftHue(splashColor, (i * 29f) % 360f)
+                particles.add(
+                    WaterParticle(
+                        x = x + (cos(ang) * 4f * d).toFloat(),
+                        y = y + (sin(ang) * 4f * d).toFloat(),
+                        vx = (cos(ang) * spd).toFloat(),
+                        vy = (sin(ang) * spd - (if (kind == 0) 2.2f else 0.6f) * d).toFloat(),
+                        color = pColor,
+                        size = (2.8f + Random.nextFloat() * 3.8f) * d,
+                        startMs = now,
+                        lifeMs = (500L + Random.nextLong(260L)),
+                        kind = if (kind == 2 && i % 2 == 0) 0 else kind
+                    )
                 )
-            )
+            }
+            if (particles.size > 85) {
+                repeat(particles.size - 85) { particles.removeAt(0) }
+            }
         }
-        if (particles.size > 85) {
-            repeat(particles.size - 85) { particles.removeAt(0) }
-        }
-        scheduleNextFrame()
+        if (animState.needsFrameLoop(hasTransientEffects())) scheduleNextFrame()
+        else invalidate()
     }
 
     private fun performFeedback() {
@@ -701,20 +776,18 @@ class RainbowKeysView(
         }
     }
 
-    private fun findKeyAt(x: Float, y: Float): KeyDef? {
+    private fun findKeyAt(x: Float, y: Float, useBias: Boolean = true): KeyDef? {
         sideControls.firstOrNull { it.rect.contains(x, y) }?.let { return it }
-        keys.firstOrNull { it.rect.contains(x, y) }?.let { return it }
-        // Nearest key fallback within a small margin so fast taps on gutters still register.
         val kb = keyboardBounds()
         if (!kb.contains(x, y)) return null
-        return keys.minByOrNull { k ->
-            val dx = x - k.rect.centerX()
-            val dy = y - k.rect.centerY()
-            dx * dx + dy * dy
-        }?.takeIf { k ->
-            abs(x - k.rect.centerX()) <= k.rect.width() * 0.8f &&
-                abs(y - k.rect.centerY()) <= k.rect.height() * 0.8f
-        }
+        val hit = TypingAccuracyEngine.resolveKey(
+            x = x,
+            y = y,
+            keys = keyHitboxes,
+            precisionMode = settings.precisionTouchMode,
+            prefixTieScore = if (useBias && settings.smartProximityAutoCorrect) borderTieProvider else null
+        ) ?: return null
+        return keys.firstOrNull { keyUniqueId(it) == hit.id }
     }
 
     private fun showAltPopup(p: ActivePointer, key: KeyDef) {
@@ -762,7 +835,20 @@ class RainbowKeysView(
                 val pid = event.getPointerId(actionIndex)
                 val x = event.getX(actionIndex)
                 val y = event.getY(actionIndex)
-                val hit = findKeyAt(x, y)
+
+                // HeliBoard-style fast multi-touch rollover: commit already-pressed text keys in exact order!
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && pointers.isNotEmpty()) {
+                    val ordered = pointers.values
+                        .filter { !it.committedOnRollover && !it.longPressFired && it.mode == 0 && it.key?.action?.startsWith("TXT:") == true }
+                        .sortedBy { it.downTimeMs }
+                    for (prev in ordered) {
+                        prev.altRunnable?.let { handler.removeCallbacks(it) }
+                        prev.committedOnRollover = true
+                        prev.key?.let { executeKeyAction(it.action) }
+                    }
+                }
+
+                val hit = findKeyAt(x, y, useBias = true)
                 val p = ActivePointer(pid, x, y, x, y, System.currentTimeMillis(), hit)
                 pointers[pid] = p
 
@@ -771,7 +857,7 @@ class RainbowKeysView(
                     performFeedback()
                     if (!hit.isSpecial && showPopupOverride && settings.keyPopupPreview) {
                         popupKey = hit
-                        popupColor = flashes[keyUniqueId(hit)]?.color ?: Color.CYAN
+                        popupColor = flashes[keyUniqueId(hit)]?.color ?: accentColorForKey(hit)
                     }
                     when (hit.action) {
                         "DEL" -> {
@@ -874,17 +960,34 @@ class RainbowKeysView(
                         continue
                     }
 
-                    // 4) Cancel long-press if user moved away
-                    if (p.mode == 0 && hypot(dx, dy) > 16f * d) {
+                    // 4) Cancel long-press if user moved away beyond micro-slide touch slop
+                    val moveDist = hypot(dx, dy)
+                    if (p.mode == 0 && moveDist > touchSlopPx) {
                         p.altRunnable?.let { handler.removeCallbacks(it) }
+                        // Touch-lock: only switch key on deliberate drag well into another key's core center.
+                        if (key != null && !p.committedOnRollover && key.action.startsWith("TXT:") &&
+                            (!settings.glideTyping || page != KeyboardPage.ALPHA || settings.language == KeyboardLang.HINDI)
+                        ) {
+                            val cand = findKeyAt(x, y, useBias = false)
+                            if (cand != null) {
+                                val lockHb = KeyHitbox(keyUniqueId(key), key.label, key.action, key.rect.left, key.rect.top, key.rect.right, key.rect.bottom, key.isLetter)
+                                val candHb = KeyHitbox(keyUniqueId(cand), cand.label, cand.action, cand.rect.left, cand.rect.top, cand.rect.right, cand.rect.bottom, cand.isLetter)
+                                if (TypingAccuracyEngine.shouldBreakTouchLock(p.downX, p.downY, x, y, lockHb, candHb, touchSlopPx)) {
+                                    p.key = cand
+                                    if (!cand.isSpecial && showPopupOverride && settings.keyPopupPreview) popupKey = cand
+                                    invalidate()
+                                }
+                            }
+                        }
                     }
 
-                    // 5) Glide typing across letter keys (English + Hinglish!)
+                    // 5) Glide typing across letter keys (English + Hinglish!) - guarded by deliberate drag threshold
                     if (settings.glideTyping &&
+                        !p.committedOnRollover &&
                         page == KeyboardPage.ALPHA &&
                         settings.language != KeyboardLang.HINDI &&
                         key?.isLetter == true &&
-                        (p.mode == 1 || hypot(dx, dy) > 22f * d)
+                        (p.mode == 1 || moveDist > 24f * d)
                     ) {
                         if (p.mode != 1) {
                             p.mode = 1
@@ -947,25 +1050,45 @@ class RainbowKeysView(
                     2, 3 -> Unit // Already handled continuously during drag
                     else -> {
                         val key = p.key
-                        if (key != null && !p.longPressFired && key.action != "DEL") {
+                        if (key != null && !p.longPressFired && !p.committedOnRollover && key.action != "DEL") {
                             executeKeyAction(key.action)
                         }
                     }
                 }
-                scheduleNextFrame()
+                if (animState.needsFrameLoop(hasTransientEffects())) scheduleNextFrame()
+                else invalidate()
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 cancelAllPointers()
-                scheduleNextFrame()
+                if (animState.needsFrameLoop(hasTransientEffects())) scheduleNextFrame()
+                else invalidate()
                 return true
             }
         }
         return super.onTouchEvent(event)
     }
 
+    private fun accentColorForKey(k: KeyDef): Int {
+        val w = width.coerceAtLeast(1).toFloat()
+        val h = height.coerceAtLeast(1).toFloat()
+        return RainbowColorEngine.keyColor(
+            palette = settings.activePalette(),
+            waveStyle = settings.waveStyle,
+            nx = (k.rect.centerX() / w).coerceIn(0f, 1f),
+            ny = (k.rect.centerY() / h).coerceIn(0f, 1f),
+            keyIndex = k.index,
+            timeSec = animTimeSec,
+            tapHueShift = displayedTapHueShift,
+            distinctKeys = settings.distinctKeyColors,
+            lastTapNx = lastTapNx,
+            lastTapNy = lastTapNy
+        )
+    }
+
     private fun scheduleNextFrame() {
+        if (!animState.isMasterOn) return
         if (!loopScheduled && isShown) {
             loopScheduled = true
             postInvalidateOnAnimation()
@@ -980,11 +1103,12 @@ class RainbowKeysView(
         val now = System.currentTimeMillis()
         val dtSec = ((now - lastFrameMs).coerceIn(0L, 64L)) / 1000f
         lastFrameMs = now
-        animTimeSec += dtSec * settings.waveSpeed
+        if (animState.bgMotionActive) {
+            animTimeSec += dtSec * animState.effectiveSpeed
+        }
 
-        // Exponentially ease tap hue shift so continuous clicking cascades smoothly.
         val shiftDelta = targetTapHueShift - displayedTapHueShift
-        val shiftAnimating = abs(shiftDelta) > 0.25f
+        val shiftAnimating = animState.bgMotionActive && abs(shiftDelta) > 0.25f
         if (shiftAnimating) {
             displayedTapHueShift += shiftDelta * (dtSec * 11f).coerceAtMost(1f)
         } else {
@@ -1006,10 +1130,10 @@ class RainbowKeysView(
         }
 
         // 3. Water splash fills & undulating concentric ripples
-        val hasRipples = drawRipples(canvas, now)
+        val hasRipples = if (animState.waveRippleActive) drawRipples(canvas, now) else false
 
         // 4. Water droplets / sparkles / neon streaks
-        val hasParticles = drawParticles(canvas, now, dtSec)
+        val hasParticles = if (animState.sparklesActive) drawParticles(canvas, now, dtSec) else false
 
         // 5. Glide typing rainbow ribbon trail
         val hasTrail = drawGlideTrail(canvas, now)
@@ -1044,10 +1168,11 @@ class RainbowKeysView(
             if ((now - fi.next().value.startMs) > 460L) fi.remove()
         }
 
-        val needsNextFrame = settings.waveSpeed > 0.01f ||
+        val needsNextFrame = animState.needsFrameLoop(
             hasRipples || hasParticles || hasTrail || shiftAnimating ||
-            flashes.isNotEmpty() || neighborWaves.isNotEmpty() ||
-            (cursorSwipeBadgeText != null && now < cursorSwipeBadgeUntil)
+                flashes.isNotEmpty() || neighborWaves.isNotEmpty() ||
+                (cursorSwipeBadgeText != null && now < cursorSwipeBadgeUntil)
+        )
 
         if (isShown && needsNextFrame) {
             scheduleNextFrame()
@@ -1064,8 +1189,31 @@ class RainbowKeysView(
             RainbowColorEngine.shiftHue(RainbowColorEngine.samplePalette(palette, animTimeSec * 0.08f + 0.52f), displayedTapHueShift),
             0f, 0.22f, satFloor = 0.85f
         )
-        bgPaint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(cA, deepBase, cB), floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
+        // Translucent backdrop lets real RenderEffect frosted blur bleed through behind Liquid Glass keys.
+        val bgAlpha = when (settings.glassPreset) {
+            GlassPreset.CLEAN_MINIMAL -> 238
+            GlassPreset.FROSTED_BLUR -> (110 + settings.glassOpacity * 0.85f).toInt().coerceIn(95, 220)
+            GlassPreset.GLOSSY_GLASS -> (135 + settings.glassOpacity * 0.9f).toInt().coerceIn(115, 235)
+            GlassPreset.LIQUID_GLASS -> (105 + settings.glassOpacity * 0.85f).toInt().coerceIn(90, 225)
+        }
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(
+                RainbowColorEngine.withAlpha(cA, bgAlpha),
+                RainbowColorEngine.withAlpha(deepBase, bgAlpha),
+                RainbowColorEngine.withAlpha(cB, bgAlpha)
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        // Subtle frosted noise grain fallback so older Android versions feel like real etched glass.
+        if (settings.glassPreset == GlassPreset.FROSTED_BLUR || settings.glassPreset == GlassPreset.LIQUID_GLASS) {
+            grainPaint.shader = frostedGrainShader
+            grainPaint.alpha = (45 + settings.blurStrength * 1.1f).toInt().coerceIn(30, 165)
+            canvas.drawRect(0f, 0f, w, h, grainPaint)
+        }
 
         // Ambient floating neon bokeh orbs behind keys for lush depth.
         for (i in 0..2) {
@@ -1292,7 +1440,8 @@ class RainbowKeysView(
         // Tactile spring bounce on pressed key + tiny wave lift
         val isPressed = pointers.values.any { it.key?.index == k.index && it.mode == 0 }
         val scale = when {
-            isPressed -> 0.92f
+            !animState.keyPopActive -> 1f
+            isPressed -> 0.93f
             flashStrength > 0.4f -> 1f + (flashStrength - 0.4f) * 0.08f
             waveBoost > 0.05f -> 1f + waveBoost * 0.035f
             else -> 1f
@@ -1309,109 +1458,153 @@ class RainbowKeysView(
         val isSpace = k.action == "SPACE"
         val isMutedSpecial = k.isSpecial && !isActionKey && !capsActive && !isSpace
         val r = min(radius, min(tempRect.width(), tempRect.height()) * 0.44f)
+        val glassOp = (settings.glassOpacity / 100f).coerceIn(0.25f, 1f)
+        val gloss = (settings.glossIntensity / 100f).coerceIn(0f, 1f)
 
         val labelColor: Int
-        when (settings.keyColorMode) {
-            KeyColorMode.DISTINCT_FILL -> {
-                if (isMutedSpecial) {
-                    // Sleek obsidian-glass utility keycap with glowing rainbow rim -> instant pro hierarchy!
-                    shadowPaint.color = 0xAA000000.toInt()
-                    canvas.drawRoundRect(tempRect.left, tempRect.top + 2.6f * d, tempRect.right, tempRect.bottom + 2.6f * d, r, r, shadowPaint)
-
-                    val darkTop = RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(0xFF171B34.toInt(), baseColor, if (isPressed) 0.58f else 0.22f), 232)
-                    val darkBot = RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(0xFF0B0E20.toInt(), baseColor, if (isPressed) 0.42f else 0.14f), 245)
-                    keyPaint.shader = LinearGradient(tempRect.left, tempRect.top, tempRect.left, tempRect.bottom, darkTop, darkBot, Shader.TileMode.CLAMP)
-                    canvas.drawRoundRect(tempRect, r, r, keyPaint)
-
-                    rimPaint.color = RainbowColorEngine.withAlpha(if (isPressed) Color.WHITE else baseColor, if (isPressed) 255 else 188)
-                    rimPaint.strokeWidth = (if (isPressed) 1.9f else 1.25f) * d
-                    canvas.drawRoundRect(tempRect, r, r, rimPaint)
-                    labelColor = Color.WHITE
-                } else {
-                    // Sculpted 3D liquid-glass rainbow keycap (vivid hue-shift prevents muddy brown shading!).
-                    val lipCol = RainbowColorEngine.withAlpha(RainbowColorEngine.vividShade(baseColor, 14f, 0.42f, satFloor = 0.85f), 235)
-                    shadowPaint.color = lipCol
-                    canvas.drawRoundRect(tempRect.left, tempRect.top + 3.0f * d, tempRect.right, tempRect.bottom + 2.4f * d, r, r, shadowPaint)
-
-                    // Outer soft neon bloom on press, flash, or wave pulse.
-                    if (isPressed || flashStrength > 0.15f || waveBoost > 0.22f || isActionKey) {
-                        val glowA = (if (isActionKey) 62 else 0) + (flashStrength * 110).toInt() + (waveBoost * 70).toInt()
-                        haloPaint.color = RainbowColorEngine.withAlpha(baseColor, glowA.coerceIn(0, 185))
-                        haloPaint.strokeWidth = (4.8f + flashStrength * 2.5f) * d
-                        canvas.drawRoundRect(tempRect, r, r, haloPaint)
-                    }
-
-                    val topCol = RainbowColorEngine.vividShade(baseColor, -12f, if (isPressed || capsActive) 1.12f else 1.0f, satFloor = 0.80f)
-                    val botCol = RainbowColorEngine.vividShade(baseColor, +16f, if (isSpace) 0.66f else 0.78f, satFloor = 0.85f)
-                    keyPaint.shader = LinearGradient(
-                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                        RainbowColorEngine.withAlpha(topCol, if (isSpace) 210 else 238),
-                        RainbowColorEngine.withAlpha(botCol, if (isSpace) 225 else 246),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRoundRect(tempRect, r, r, keyPaint)
-
-                    // Top crystal specular sheen.
-                    val glossH = tempRect.height() * 0.40f
-                    glossPaint.shader = LinearGradient(
-                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + glossH,
-                        0x5AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRoundRect(
-                        tempRect.left + 1.8f * d, tempRect.top + 1.4f * d,
-                        tempRect.right - 1.8f * d, tempRect.top + glossH,
-                        r * 0.78f, r * 0.78f, glossPaint
-                    )
-
-                    // Subtle glowing rim bevel.
-                    rimPaint.color = if (isPressed || flashStrength > 0.3f || waveBoost > 0.35f) {
-                        RainbowColorEngine.withAlpha(Color.WHITE, (185 + 70 * maxOf(flashStrength, waveBoost)).toInt().coerceIn(0, 255))
-                    } else {
-                        0x66FFFFFF
-                    }
-                    rimPaint.strokeWidth = (if (isPressed || flashStrength > 0.3f) 1.9f else 1.0f) * d
-                    canvas.drawRoundRect(tempRect, r, r, rimPaint)
-                    labelColor = RainbowColorEngine.contrastTextColor(RainbowColorEngine.lerpColor(topCol, botCol, 0.5f))
-                }
-            }
-
-            KeyColorMode.GLOW_GLASS -> {
-                shadowPaint.color = 0x99000000.toInt()
-                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.4f * d, tempRect.right, tempRect.bottom + 2.4f * d, r, r, shadowPaint)
-
+        when {
+            settings.glassPreset == GlassPreset.CLEAN_MINIMAL -> {
+                val fill = if (isPressed) RainbowColorEngine.lerpColor(0xFF283052.toInt(), baseColor, 0.35f)
+                else if (isMutedSpecial) 0xFF13172A.toInt()
+                else 0xFF1E2440.toInt()
+                shadowPaint.color = 0x55000000
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 1.6f * d, tempRect.right, tempRect.bottom + 1.6f * d, r, r, shadowPaint)
                 keyPaint.shader = null
-                val tintAlpha = (if (isMutedSpecial) 46 else 86) + (flashStrength * 115).toInt() + (waveBoost * 58).toInt()
-                keyPaint.color = RainbowColorEngine.withAlpha(0xFF0A0D1E.toInt(), 218)
+                keyPaint.color = RainbowColorEngine.withAlpha(fill, (175 + glassOp * 75).toInt().coerceIn(140, 250))
                 canvas.drawRoundRect(tempRect, r, r, keyPaint)
-                keyPaint.color = RainbowColorEngine.withAlpha(baseColor, tintAlpha.coerceIn(0, 235))
-                canvas.drawRoundRect(tempRect, r, r, keyPaint)
-
-                haloPaint.color = RainbowColorEngine.withAlpha(baseColor, (44 + flashStrength * 110 + waveBoost * 75).toInt().coerceIn(0, 175))
-                haloPaint.strokeWidth = 3.8f * d
-                canvas.drawRoundRect(tempRect, r, r, haloPaint)
-
-                rimPaint.color = RainbowColorEngine.withAlpha(
-                    if (isPressed) Color.WHITE else baseColor,
-                    (195 + (flashStrength * 60) + (waveBoost * 50)).toInt().coerceIn(0, 255)
-                )
-                rimPaint.strokeWidth = (1.5f + flashStrength * 0.9f + waveBoost * 0.5f) * d
+                rimPaint.shader = null
+                rimPaint.color = if (isPressed) Color.WHITE else 0x33FFFFFF
+                rimPaint.strokeWidth = 0.8f * d
                 canvas.drawRoundRect(tempRect, r, r, rimPaint)
                 labelColor = Color.WHITE
             }
 
-            KeyColorMode.NEON_OUTLINE -> {
+            settings.keyColorMode == KeyColorMode.DISTINCT_FILL -> {
+                shadowPaint.color = 0x6A000000
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.8f * d, tempRect.right, tempRect.bottom + 2.8f * d, r, r, shadowPaint)
+
+                if (isMutedSpecial) {
+                    val darkTop = RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(0xFF1C213D.toInt(), baseColor, if (isPressed) 0.50f else 0.18f), (150 + glassOp * 85).toInt().coerceIn(95, 240))
+                    val darkBot = RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(0xFF0D1023.toInt(), baseColor, if (isPressed) 0.36f else 0.10f), (168 + glassOp * 80).toInt().coerceIn(110, 245))
+                    keyPaint.shader = LinearGradient(tempRect.left, tempRect.top, tempRect.left, tempRect.bottom, darkTop, darkBot, Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(tempRect, r, r, keyPaint)
+                    labelColor = Color.WHITE
+                } else {
+                    val topTint = if (settings.glassPreset == GlassPreset.FROSTED_BLUR) {
+                        RainbowColorEngine.lerpColor(baseColor, Color.WHITE, 0.20f)
+                    } else {
+                        RainbowColorEngine.vividShade(baseColor, -10f, if (isPressed || capsActive) 1.12f else 1.0f, satFloor = 0.72f)
+                    }
+                    val botTint = RainbowColorEngine.vividShade(baseColor, +14f, if (isSpace) 0.68f else 0.78f, satFloor = 0.78f)
+                    val topA = (if (settings.glassPreset == GlassPreset.FROSTED_BLUR) 110 else 138) + (glassOp * 95).toInt()
+                    val botA = (if (settings.glassPreset == GlassPreset.FROSTED_BLUR) 128 else 155) + (glassOp * 88).toInt()
+                    if ((isPressed && animState.keyPopActive) || flashStrength > 0.15f || waveBoost > 0.22f || isActionKey) {
+                        val glowA = (if (isActionKey) 54 else 0) + (flashStrength * 105).toInt() + (waveBoost * 65).toInt()
+                        haloPaint.color = RainbowColorEngine.withAlpha(baseColor, glowA.coerceIn(0, 175))
+                        haloPaint.strokeWidth = (4.2f + flashStrength * 2.2f) * d
+                        canvas.drawRoundRect(tempRect, r, r, haloPaint)
+                    }
+                    keyPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                        RainbowColorEngine.withAlpha(topTint, topA.coerceIn(85, 245)),
+                        RainbowColorEngine.withAlpha(botTint, botA.coerceIn(95, 248)),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(tempRect, r, r, keyPaint)
+                    labelColor = RainbowColorEngine.contrastTextColor(RainbowColorEngine.lerpColor(topTint, botTint, 0.5f))
+                }
+
+                // Liquid specular top highlight (curved optics sheen, top 38-46% scaled by glossIntensity).
+                if (gloss > 0.04f) {
+                    val sheenFrac = if (settings.glassPreset == GlassPreset.GLOSSY_GLASS) 0.46f else 0.39f
+                    val glossH = tempRect.height() * sheenFrac
+                    val topAlpha = ((if (isPressed) 155 else if (settings.glassPreset == GlassPreset.GLOSSY_GLASS) 132 else 102) * gloss).toInt().coerceIn(0, 180)
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + glossH,
+                        RainbowColorEngine.withAlpha(Color.WHITE, topAlpha),
+                        0x00FFFFFF,
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(
+                        tempRect.left + 1.5f * d, tempRect.top + 1.2f * d,
+                        tempRect.right - 1.5f * d, tempRect.top + glossH,
+                        r * 0.80f, r * 0.80f, glossPaint
+                    )
+                    val bounceH = tempRect.height() * 0.14f
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.bottom - bounceH, tempRect.left, tempRect.bottom,
+                        0x00FFFFFF,
+                        RainbowColorEngine.withAlpha(Color.WHITE, (42 * gloss).toInt().coerceIn(0, 68)),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(
+                        tempRect.left + 2.5f * d, tempRect.bottom - bounceH,
+                        tempRect.right - 2.5f * d, tempRect.bottom - 1.0f * d,
+                        r * 0.6f, r * 0.6f, glossPaint
+                    )
+                }
+
+                // Fine 0.95dp top-weighted luminous refractive glass rim.
+                val rimTopA = if (isPressed || flashStrength > 0.3f) 245 else (115 + 95 * gloss).toInt().coerceIn(60, 225)
+                val rimBotA = if (isPressed) 190 else (38 + 40 * gloss).toInt().coerceIn(25, 110)
+                rimPaint.shader = LinearGradient(
+                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                    RainbowColorEngine.withAlpha(Color.WHITE, rimTopA),
+                    RainbowColorEngine.withAlpha(baseColor, rimBotA),
+                    Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = (if (isPressed || flashStrength > 0.3f) 1.5f else 0.95f) * d
+                canvas.drawRoundRect(tempRect, r, r, rimPaint)
+                rimPaint.shader = null
+            }
+
+            settings.keyColorMode == KeyColorMode.GLOW_GLASS -> {
+                shadowPaint.color = 0x77000000
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.4f * d, tempRect.right, tempRect.bottom + 2.4f * d, r, r, shadowPaint)
+
+                keyPaint.shader = null
+                val baseA = (120 + glassOp * 95).toInt().coerceIn(80, 225)
+                val tintAlpha = (if (isMutedSpecial) 42 else 82) + (flashStrength * 110).toInt() + (waveBoost * 56).toInt()
+                keyPaint.color = RainbowColorEngine.withAlpha(0xFF0A0D1E.toInt(), baseA)
+                canvas.drawRoundRect(tempRect, r, r, keyPaint)
+                keyPaint.color = RainbowColorEngine.withAlpha(baseColor, tintAlpha.coerceIn(0, 220))
+                canvas.drawRoundRect(tempRect, r, r, keyPaint)
+
+                if (gloss > 0.04f) {
+                    val glossH = tempRect.height() * 0.40f
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + glossH,
+                        RainbowColorEngine.withAlpha(Color.WHITE, (96 * gloss).toInt()), 0x00FFFFFF, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(tempRect.left + 1.5f * d, tempRect.top + 1.2f * d, tempRect.right - 1.5f * d, tempRect.top + glossH, r * 0.78f, r * 0.78f, glossPaint)
+                }
+
+                rimPaint.shader = LinearGradient(
+                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                    RainbowColorEngine.withAlpha(Color.WHITE, (145 + 80 * gloss).toInt().coerceIn(90, 245)),
+                    RainbowColorEngine.withAlpha(baseColor, 145),
+                    Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = (if (isPressed) 1.6f else 1.0f) * d
+                canvas.drawRoundRect(tempRect, r, r, rimPaint)
+                rimPaint.shader = null
+                labelColor = Color.WHITE
+            }
+
+            else -> {
                 keyPaint.shader = null
                 keyPaint.color = if (isPressed || flashStrength > 0.35f) {
                     RainbowColorEngine.withAlpha(baseColor, (125 + flashStrength * 115).toInt().coerceIn(0, 240))
                 } else {
-                    0xDC060711.toInt()
+                    RainbowColorEngine.withAlpha(0xFF060711.toInt(), (135 + glassOp * 95).toInt().coerceIn(90, 230))
                 }
                 canvas.drawRoundRect(tempRect, r, r, keyPaint)
                 haloPaint.color = RainbowColorEngine.withAlpha(baseColor, (90 + waveBoost * 105 + flashStrength * 120).toInt().coerceIn(0, 225))
-                haloPaint.strokeWidth = (4.6f + flashStrength * 2.2f) * d
+                haloPaint.strokeWidth = (4.2f + flashStrength * 2.0f) * d
                 canvas.drawRoundRect(tempRect, r, r, haloPaint)
+                rimPaint.shader = null
                 rimPaint.color = if (isPressed) Color.WHITE else RainbowColorEngine.withAlpha(baseColor, 250)
-                rimPaint.strokeWidth = 1.65f * d
+                rimPaint.strokeWidth = 1.45f * d
                 canvas.drawRoundRect(tempRect, r, r, rimPaint)
                 labelColor = if (isPressed) Color.WHITE else RainbowColorEngine.lerpColor(baseColor, Color.WHITE, 0.48f)
             }
@@ -1712,11 +1905,19 @@ class RainbowKeysView(
         val top = (k.rect.top - ph - 6f * d).coerceAtLeast(2f * d)
         tempRect.set(left, top, left + pw, top + ph)
 
-        popupPaint.shader = LinearGradient(left, top, left, top + ph, popupColor, RainbowColorEngine.lerpColor(popupColor, 0xFF0E1020.toInt(), 0.35f), Shader.TileMode.CLAMP)
+        popupPaint.shader = LinearGradient(
+            left, top, left, top + ph,
+            RainbowColorEngine.withAlpha(popupColor, 225),
+            RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(popupColor, 0xFF0E1020.toInt(), 0.40f), 240),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRoundRect(tempRect, radius * 1.15f, radius * 1.15f, popupPaint)
-        rimPaint.color = Color.WHITE
-        rimPaint.strokeWidth = 1.8f * d
+        glossPaint.shader = LinearGradient(left, top, left, top + ph * 0.42f, 0x80FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(left + 2f * d, top + 1.5f * d, left + pw - 2f * d, top + ph * 0.42f, radius, radius, glossPaint)
+        rimPaint.shader = LinearGradient(left, top, left + pw, top + ph, Color.WHITE, 0x88FFFFFF.toInt(), Shader.TileMode.CLAMP)
+        rimPaint.strokeWidth = 1.15f * d
         canvas.drawRoundRect(tempRect, radius * 1.15f, radius * 1.15f, rimPaint)
+        rimPaint.shader = null
 
         txtPaint.textSize = 24f * d
         txtPaint.color = RainbowColorEngine.contrastTextColor(popupColor)

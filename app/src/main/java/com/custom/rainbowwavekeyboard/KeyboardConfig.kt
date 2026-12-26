@@ -171,6 +171,13 @@ enum class KeyColorMode(val label: String) {
     NEON_OUTLINE("Neon Border")
 }
 
+enum class GlassPreset(val label: String) {
+    LIQUID_GLASS("Liquid Glass"),
+    FROSTED_BLUR("Frosted Blur"),
+    GLOSSY_GLASS("Glossy Glass"),
+    CLEAN_MINIMAL("Clean Minimal")
+}
+
 enum class SplashStyle(val label: String) {
     WATER_DROP("Water Splash"),
     WAVE_PULSE("Wave Pulse"),
@@ -224,7 +231,23 @@ data class KeyboardSettings(
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val language: KeyboardLang = KeyboardLang.ENGLISH,
     val englishDialect: EnglishDialect = EnglishDialect.US,
-    val fontStyle: FontStyle = FontStyle.NORMAL
+    val fontStyle: FontStyle = FontStyle.NORMAL,
+    // Frosted Liquid Glass & Blur styling
+    val glassPreset: GlassPreset = GlassPreset.LIQUID_GLASS,
+    val blurStrength: Int = 65,
+    val glassOpacity: Int = 78,
+    val glossIntensity: Int = 80,
+    // Complete animation controls (master OFF truly stops all loops)
+    val animationsEnabled: Boolean = true,
+    val animWaveRipple: Boolean = true,
+    val animSparkles: Boolean = true,
+    val animBgMotion: Boolean = true,
+    val animKeyPop: Boolean = true,
+    val animSpeed: Float = 1.0f,
+    val animIntensity: Int = 85,
+    // Precision typing accuracy controls
+    val precisionTouchMode: Boolean = true,
+    val smartProximityAutoCorrect: Boolean = true
 ) {
     fun activePalette(): IntArray {
         val src = if (theme == KbTheme.CUSTOM_MAKER && customColors.size >= 2) {
@@ -267,9 +290,30 @@ object KeyboardConfigStore {
     private const val K_LANG = "lang"
     private const val K_DIALECT = "dialect"
     private const val K_FONT = "font_style"
+    private const val K_GLASS_PRESET = "glass_preset"
+    private const val K_BLUR_STRENGTH = "blur_strength"
+    private const val K_GLASS_OPACITY = "glass_opacity"
+    private const val K_GLOSS_INTENSITY = "gloss_intensity"
+    private const val K_ANIM_MASTER = "anim_master"
+    private const val K_ANIM_WAVE = "anim_wave"
+    private const val K_ANIM_SPARKLES = "anim_sparkles"
+    private const val K_ANIM_BG = "anim_bg"
+    private const val K_ANIM_KEY_POP = "anim_key_pop"
+    private const val K_ANIM_SPEED = "anim_speed"
+    private const val K_ANIM_INTENSITY = "anim_intensity"
+    private const val K_PRECISION_TOUCH = "precision_touch"
+    private const val K_SMART_PROX = "smart_prox"
     private const val K_USER_WORDS = "user_words"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun registerListener(ctx: Context, listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs(ctx).registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(ctx: Context, listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs(ctx).unregisterOnSharedPreferenceChangeListener(listener)
+    }
 
     fun load(ctx: Context): KeyboardSettings {
         val p = prefs(ctx)
@@ -314,7 +358,20 @@ object KeyboardConfigStore {
             oneHandedMode = readEnum(K_ONE_HAND, OneHandedMode.OFF, OneHandedMode.values()),
             language = readEnum(K_LANG, KeyboardLang.ENGLISH, KeyboardLang.values()),
             englishDialect = readEnum(K_DIALECT, EnglishDialect.US, EnglishDialect.values()),
-            fontStyle = readEnum(K_FONT, FontStyle.NORMAL, FontStyle.values())
+            fontStyle = readEnum(K_FONT, FontStyle.NORMAL, FontStyle.values()),
+            glassPreset = readEnum(K_GLASS_PRESET, GlassPreset.LIQUID_GLASS, GlassPreset.values()),
+            blurStrength = p.getInt(K_BLUR_STRENGTH, 65).coerceIn(0, 100),
+            glassOpacity = p.getInt(K_GLASS_OPACITY, 78).coerceIn(25, 100),
+            glossIntensity = p.getInt(K_GLOSS_INTENSITY, 80).coerceIn(0, 100),
+            animationsEnabled = p.getBoolean(K_ANIM_MASTER, true),
+            animWaveRipple = p.getBoolean(K_ANIM_WAVE, true),
+            animSparkles = p.getBoolean(K_ANIM_SPARKLES, true),
+            animBgMotion = p.getBoolean(K_ANIM_BG, true),
+            animKeyPop = p.getBoolean(K_ANIM_KEY_POP, true),
+            animSpeed = p.getFloat(K_ANIM_SPEED, 1.0f).coerceIn(0.25f, 2.0f),
+            animIntensity = p.getInt(K_ANIM_INTENSITY, 85).coerceIn(0, 100),
+            precisionTouchMode = p.getBoolean(K_PRECISION_TOUCH, true),
+            smartProximityAutoCorrect = p.getBoolean(K_SMART_PROX, true)
         )
     }
 
@@ -350,6 +407,19 @@ object KeyboardConfigStore {
             .putString(K_LANG, s.language.name)
             .putString(K_DIALECT, s.englishDialect.name)
             .putString(K_FONT, s.fontStyle.name)
+            .putString(K_GLASS_PRESET, s.glassPreset.name)
+            .putInt(K_BLUR_STRENGTH, s.blurStrength)
+            .putInt(K_GLASS_OPACITY, s.glassOpacity)
+            .putInt(K_GLOSS_INTENSITY, s.glossIntensity)
+            .putBoolean(K_ANIM_MASTER, s.animationsEnabled)
+            .putBoolean(K_ANIM_WAVE, s.animWaveRipple)
+            .putBoolean(K_ANIM_SPARKLES, s.animSparkles)
+            .putBoolean(K_ANIM_BG, s.animBgMotion)
+            .putBoolean(K_ANIM_KEY_POP, s.animKeyPop)
+            .putFloat(K_ANIM_SPEED, s.animSpeed)
+            .putInt(K_ANIM_INTENSITY, s.animIntensity)
+            .putBoolean(K_PRECISION_TOUCH, s.precisionTouchMode)
+            .putBoolean(K_SMART_PROX, s.smartProximityAutoCorrect)
             .apply()
     }
 

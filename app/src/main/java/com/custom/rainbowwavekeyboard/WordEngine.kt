@@ -38,14 +38,7 @@ object WordEngine {
 
     val emailDomains: List<String> = listOf("@gmail.com", "@hotmail.com", "@yahoo.com", "@outlook.com", "@icloud.com")
 
-    private val qwertyCoords: Map<Char, Pair<Float, Float>> = buildMap {
-        val r0 = "qwertyuiop"
-        val r1 = "asdfghjkl"
-        val r2 = "zxcvbnm"
-        r0.forEachIndexed { i, c -> put(c, ((i + 0.5f) / 10f) to 0.17f) }
-        r1.forEachIndexed { i, c -> put(c, (0.05f + (i + 0.5f) * 0.90f / 9f) to 0.50f) }
-        r2.forEachIndexed { i, c -> put(c, (0.14f + (i + 0.5f) * 0.72f / 7f) to 0.83f) }
-    }
+    private val qwertyCoords: Map<Char, Pair<Float, Float>> get() = TypingAccuracyEngine.qwertyCoords
 
     // Rich conversational next-word chains so tapping suggestions builds complete sentences non-stop!
     private val nextWordMap: Map<String, List<String>> = mapOf(
@@ -243,10 +236,32 @@ object WordEngine {
         return 3.4f + freqBonus
     }
 
-    private fun keyDistance(a: Char, b: Char): Float {
-        val pa = qwertyCoords[a] ?: return 1f
-        val pb = qwertyCoords[b] ?: return 1f
-        return hypot(pa.first - pb.first, pa.second - pb.second)
+    private fun keyDistance(a: Char, b: Char): Float = TypingAccuracyEngine.keyDistance(a, b)
+
+    /** Returns >0 if prefix+a beats prefix+b in the active dictionary/Hinglish lexicon, <0 if prefix+b wins. */
+    fun borderPrefixTieScore(
+        prefixRaw: String,
+        a: Char,
+        b: Char,
+        language: KeyboardLang,
+        dialect: EnglishDialect,
+        userWords: Set<String>
+    ): Int {
+        val p = prefixRaw.trim().lowercase()
+        if (p.isEmpty()) return 0
+        val pa = p + a.lowercaseChar()
+        val pb = p + b.lowercaseChar()
+        fun score(cand: String): Int {
+            if (language == KeyboardLang.HINGLISH) {
+                if (HinglishEngine.hasExactOrPrefix(cand)) return 3
+            }
+            val dictSet = if (dialect == EnglishDialect.UK) enUkSet else enUsSet
+            if (cand in dictSet || userWords.any { it.equals(cand, ignoreCase = true) }) return 3
+            val dict = if (dialect == EnglishDialect.UK) enUkDict else enUsDict
+            if (dict.take(6000).any { it.lowercase().startsWith(cand) }) return 2
+            return 0
+        }
+        return score(pa) - score(pb)
     }
 
     /** Returns best automatic typo fix on Space when typed word isn't a valid dictionary word (e.g. "gile" -> "file"). */

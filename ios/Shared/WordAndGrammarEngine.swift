@@ -15,13 +15,33 @@ final class WordAndGrammarEngine {
     private(set) var enUkSet: Set<String> = []
     private(set) var hiDict: [String] = []
 
-    private let coords: [Character: (CGFloat, CGFloat)] = {
+    /// Calibrated 2D QWERTY centers matching ergonomic row geometry (Z-M = 1.02u each, SHIFT/DEL = 1.43u).
+    static let coords: [Character: (CGFloat, CGFloat)] = {
         var map: [Character: (CGFloat, CGFloat)] = [:]
         for (i, c) in "qwertyuiop".enumerated() { map[c] = ((CGFloat(i) + 0.5) / 10.0, 0.17) }
         for (i, c) in "asdfghjkl".enumerated() { map[c] = (0.05 + (CGFloat(i) + 0.5) * 0.90 / 9.0, 0.50) }
-        for (i, c) in "zxcvbnm".enumerated() { map[c] = (0.14 + (CGFloat(i) + 0.5) * 0.72 / 7.0, 0.83) }
+        for (i, c) in "zxcvbnm".enumerated() { map[c] = (0.143 + (CGFloat(i) + 0.5) * 0.714 / 7.0, 0.83) }
         return map
     }()
+
+    static func keyDistance(_ a: Character, _ b: Character) -> CGFloat {
+        guard let pa = coords[Character(a.lowercased())], let pb = coords[Character(b.lowercased())] else { return 1.0 }
+        return hypot(pa.0 - pb.0, pa.1 - pb.1)
+    }
+
+    func borderPrefixTieScore(prefixRaw: String, a: Character, b: Character, language: KeyboardLang, dialect: EnglishDialect) -> Int {
+        let p = prefixRaw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !p.isEmpty else { return 0 }
+        func score(_ cand: String) -> Int {
+            if language == .hinglish && HinglishEngine.shared.hasExactOrPrefix(cand) { return 3 }
+            let set = dialect == .uk ? enUkSet : enUsSet
+            if set.contains(cand) { return 3 }
+            let dict = dialect == .uk ? enUk : enUs
+            if dict.prefix(6000).contains(where: { $0.lowercased().hasPrefix(cand) }) { return 2 }
+            return 0
+        }
+        return score(p + a.lowercased()) - score(p + b.lowercased())
+    }
 
     private let typos: [String: String] = [
         "teh": "the", "hte": "the", "adn": "and", "taht": "that", "waht": "what",
@@ -139,8 +159,7 @@ final class WordAndGrammarEngine {
     }
 
     private func keyDist(_ a: Character, _ b: Character) -> CGFloat {
-        guard let pa = coords[a], let pb = coords[b] else { return 1.0 }
-        return hypot(pa.0 - pb.0, pa.1 - pb.1)
+        Self.keyDistance(a, b)
     }
 
     func checkGrammar(_ tail: String) -> (bad: String, fix: String, reason: String)? {

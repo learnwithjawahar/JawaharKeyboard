@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.2/JawaharKeyboard-v1.2-release.apk",
-  "sha256": "7903c98cfc04f1cc97dfeaac5c1a5663df626741602b0f43a68ae197d67c0fa4",
-  "notes": "Security & speed update v1.2: R8 obfuscation (27.6MB -> 3.8MB), backup/cleartext blocked, sensitive password clipboard guard, WebP + LRU thumbnails, mandatory SHA-256 HTTPS-only updater, search debounce, meme skeleton loader & pagination, and smooth Crossfade tabs."
+  "versionCode": 4,
+  "versionName": "1.3",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.3/JawaharKeyboard-v1.3-release.apk",
+  "sha256": "f5324f17bc7b07c410ed185e8230c9ddab689bd4cb95db2d37e089470e7f393f",
+  "notes": "v1.3: iOS-style frosted Liquid Glass & Blur (Android 12+ RenderEffect + grain fallback), complete Animation Controls with true-stop OFF mode & toolbar Quick Settings, and 4-layer accuracy engine fixing M<->N mistypes (calibrated row geometry, center-weighted dead-zone, touch-lock, fast multi-touch rollover, and EN+Hinglish 2D proximity auto-correct)."
 }

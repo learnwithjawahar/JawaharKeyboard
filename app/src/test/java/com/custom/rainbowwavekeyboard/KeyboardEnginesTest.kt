@@ -182,4 +182,80 @@ class KeyboardEnginesTest {
         assertTrue(WordEngine.emailDomains.contains("@gmail.com"))
         assertTrue(WordEngine.emailDomains.contains("@hotmail.com"))
     }
+
+    @Test
+    fun precisionHitboxTouchLockAndBorderTieBreakWork() {
+        val row = listOf(
+            KeyHitbox("a_0", "a", "TXT:a", 0f, 0f, 100f, 120f, isLetter = true),
+            KeyHitbox("s_1", "s", "TXT:s", 104f, 0f, 204f, 120f, isLetter = true),
+            KeyHitbox("d_2", "d", "TXT:d", 208f, 0f, 308f, 120f, isLetter = true),
+            KeyHitbox("n_3", "n", "TXT:n", 600f, 124f, 700f, 244f, isLetter = true),
+            KeyHitbox("m_4", "m", "TXT:m", 704f, 124f, 804f, 244f, isLetter = true)
+        )
+        // Core tap on M always hits M cleanly; core tap on S hits S.
+        assertEquals("m", TypingAccuracyEngine.resolveKey(754f, 184f, row, true)?.label)
+        assertEquals("s", TypingAccuracyEngine.resolveKey(154f, 60f, row, true)?.label)
+
+        // Border tap right between N (right=700) and M (left=704) uses dictionary prefix tie-break invisibly!
+        val biasedToM = TypingAccuracyEngine.resolveKey(701f, 184f, row, true) { c1, c2 ->
+            if (c1 == 'm') 1 else if (c2 == 'm') -1 else 0
+        }
+        assertEquals("m", biasedToM?.label)
+
+        // Touch-lock rejects tiny thumb micro-slide (< 12dp -> 36px at 3x) even near neighbor border!
+        val lockedM = row.last()
+        val candN = row[3]
+        assertTrue(!TypingAccuracyEngine.shouldBreakTouchLock(740f, 184f, 718f, 184f, lockedM, candN, 36f))
+        // Deliberate drag past touchSlop into N's core center breaks lock cleanly.
+        assertTrue(TypingAccuracyEngine.shouldBreakTouchLock(754f, 184f, 650f, 184f, lockedM, candN, 36f))
+
+        // Border tap between A and S stays deterministic on closest center when tie-break is 0.
+        assertEquals("a", TypingAccuracyEngine.resolveKey(99f, 60f, row, true) { _, _ -> 0 }?.label)
+        assertEquals("d", TypingAccuracyEngine.resolveKey(212f, 60f, row, true) { _, _ -> 0 }?.label)
+    }
+
+    @Test
+    fun englishAndHinglishProximityAndAnimationOffWork() {
+        // Adjacent-key English & Hinglish corrections (M<->N, J<->K, transposition)
+        assertEquals("file", WordEngine.bestAutoCorrect("gile", EnglishDialect.US, emptySet()))
+        assertEquals("karogi", HinglishEngine.proximityFix("jarogi"))
+        assertEquals("करोगी", HinglishEngine.primary("jarogi", smartProximity = true))
+        assertEquals("namaste", HinglishEngine.proximityFix("namaset"))
+        assertEquals("नमस्ते", HinglishEngine.primary("namaset", smartProximity = true))
+        assertEquals("namaste", HinglishEngine.proximityFix("namste"))
+        assertEquals("mujhe", HinglishEngine.proximityFix("nujhe"))
+        // Valid Hinglish words are never mangled
+        assertEquals(null, HinglishEngine.proximityFix("kal"))
+        assertEquals(null, HinglishEngine.proximityFix("kam"))
+
+        // Master animation OFF guarantees zero active loops & zero effects!
+        val offState = AnimationState.from(
+            KeyboardSettings(
+                animationsEnabled = false,
+                animWaveRipple = true,
+                animSparkles = true,
+                animBgMotion = true,
+                animKeyPop = true,
+                animSpeed = 2.0f,
+                animIntensity = 100
+            )
+        )
+        assertTrue(!offState.isMasterOn)
+        assertTrue(!offState.waveRippleActive)
+        assertTrue(!offState.sparklesActive)
+        assertTrue(!offState.bgMotionActive)
+        assertTrue(!offState.keyPopActive)
+        assertEquals(0f, offState.effectiveSpeed, 0.001f)
+        assertEquals(0f, offState.effectiveIntensity, 0.001f)
+        assertTrue(!offState.needsFrameLoop(hasTransientEffects = true))
+
+        // Master ON with BG motion OFF stops background loop when no transient effects are active.
+        val quietState = AnimationState.from(
+            KeyboardSettings(animationsEnabled = true, animBgMotion = false, animWaveRipple = true)
+        )
+        assertTrue(quietState.waveRippleActive)
+        assertTrue(!quietState.bgMotionActive)
+        assertTrue(!quietState.needsFrameLoop(hasTransientEffects = false))
+        assertTrue(quietState.needsFrameLoop(hasTransientEffects = true))
+    }
 }

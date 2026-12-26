@@ -202,6 +202,41 @@ object HinglishEngine {
         }
     }
 
+    fun hasExactOrPrefix(romanPrefix: String): Boolean {
+        val p = romanPrefix.lowercase()
+        if (builtInMap.containsKey(p) || extraMap.containsKey(p)) return true
+        return builtInMap.keys.any { it.startsWith(p) } || extraMap.keys.any { it.startsWith(p) }
+    }
+
+    /** QWERTY-proximity correction for adjacent-key Hinglish mistypes (e.g. "jarogi" -> "karogi", "namset" -> "namaste"). */
+    fun proximityFix(raw: String): String? {
+        val w = raw.lowercase().filter { it in 'a'..'z' }
+        if (w.length < 3 || lookup(w) != null) return null
+        var bestKey: String? = null
+        var bestScore = 0f
+        val pool = builtInMap.keys
+        for (cand in pool) {
+            if (cand == w || kotlin.math.abs(cand.length - w.length) > 1) continue
+            val s = if (cand.length == w.length) {
+                val diffs = w.indices.filter { w[it] != cand[it] }
+                when {
+                    diffs.size == 1 -> {
+                        val dk = TypingAccuracyEngine.keyDistance(w[diffs[0]], cand[diffs[0]])
+                        if (dk <= 0.155f) 6.0f else if (dk <= 0.25f) 3.8f else 0f
+                    }
+                    diffs.size == 2 && diffs[1] == diffs[0] + 1 &&
+                        w[diffs[0]] == cand[diffs[1]] && w[diffs[1]] == cand[diffs[0]] -> 5.2f
+                    else -> 0f
+                }
+            } else if (w.length >= 4 && WordEngine.isEditDistanceOne(w, cand)) 3.6f else 0f
+            if (s > bestScore) {
+                bestScore = s
+                bestKey = cand
+            }
+        }
+        return bestKey
+    }
+
     private val independentVowels = listOf(
         "aa" to "आ", "ai" to "ऐ", "au" to "औ", "ee" to "ई", "ii" to "ई",
         "oo" to "ऊ", "uu" to "ऊ", "ei" to "ए", "ou" to "औ", "ri" to "ऋ",
@@ -245,7 +280,9 @@ object HinglishEngine {
         if (w.isEmpty()) return emptyList()
 
         val out = LinkedHashSet<String>()
+        val prox = if (lookup(w) == null) proximityFix(w) else null
         lookup(w)?.forEach { out.add(it) }
+        if (prox != null) lookup(prox)?.forEach { out.add(it) }
 
         val primaryPhon = transliterate(w, wordFinalLongI = true)
         if (primaryPhon.isNotEmpty()) out.add(primaryPhon)
@@ -277,12 +314,16 @@ object HinglishEngine {
         return out.take(maxResults)
     }
 
-    fun primary(romanRaw: String): String {
+    fun primary(romanRaw: String, smartProximity: Boolean = true): String {
         val trimmed = romanRaw.trim()
         if (trimmed.isEmpty() || trimmed.any { it in '\u0900'..'\u097F' }) return romanRaw
         val w = trimmed.lowercase().filter { it in 'a'..'z' }
         if (w.isEmpty()) return romanRaw
-        return lookup(w)?.firstOrNull() ?: transliterate(w, wordFinalLongI = true).ifEmpty { romanRaw }
+        lookup(w)?.firstOrNull()?.let { return it }
+        if (smartProximity) {
+            proximityFix(w)?.let { fix -> lookup(fix)?.firstOrNull()?.let { return it } }
+        }
+        return transliterate(w, wordFinalLongI = true).ifEmpty { romanRaw }
     }
 
     /**

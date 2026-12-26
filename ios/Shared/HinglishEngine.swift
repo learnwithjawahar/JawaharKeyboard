@@ -60,6 +60,49 @@ final class HinglishEngine {
         return a ?? b
     }
 
+    func hasExactOrPrefix(_ romanPrefix: String) -> Bool {
+        let p = romanPrefix.lowercased()
+        if builtIn[p] != nil || extraMap[p] != nil { return true }
+        return builtIn.keys.contains(where: { $0.hasPrefix(p) }) || extraMap.keys.contains(where: { $0.hasPrefix(p) })
+    }
+
+    /// QWERTY-proximity correction for adjacent-key Hinglish mistypes (e.g. jarogi->karogi, namset->namaste).
+    func proximityFix(_ raw: String) -> String? {
+        let w = raw.lowercased().filter { $0 >= "a" && $0 <= "z" }
+        guard w.count >= 3, lookup(w) == nil else { return nil }
+        let wa = Array(w)
+        var bestKey: String?
+        var bestScore: CGFloat = 0
+        for cand in builtIn.keys {
+            if cand == w || abs(cand.count - w.count) > 1 { continue }
+            let ca = Array(cand)
+            var s: CGFloat = 0
+            if ca.count == wa.count {
+                let diffs = (0..<wa.count).filter { wa[$0] != ca[$0] }
+                if diffs.count == 1 {
+                    let d = WordAndGrammarEngine.keyDistance(wa[diffs[0]], ca[diffs[0]])
+                    s = d <= 0.155 ? 6.0 : (d <= 0.25 ? 3.8 : 0)
+                } else if diffs.count == 2 && diffs[1] == diffs[0] + 1 &&
+                            wa[diffs[0]] == ca[diffs[1]] && wa[diffs[1]] == ca[diffs[0]] {
+                    s = 5.2
+                }
+            } else if wa.count >= 4 {
+                let (longer, shorter) = wa.count > ca.count ? (wa, ca) : (ca, wa)
+                var i = 0, j = 0, edits = 0
+                while i < longer.count && j < shorter.count {
+                    if longer[i] == shorter[j] { i += 1; j += 1 }
+                    else { edits += 1; i += 1; if edits > 1 { break } }
+                }
+                if edits <= 1 { s = 3.6 }
+            }
+            if s > bestScore {
+                bestScore = s
+                bestKey = cand
+            }
+        }
+        return bestKey
+    }
+
     private let indVowels: [(String, String)] = [
         ("aa", "आ"), ("ai", "ऐ"), ("au", "औ"), ("ee", "ई"), ("ii", "ई"),
         ("oo", "ऊ"), ("uu", "ऊ"), ("ei", "ए"), ("ou", "औ"), ("ri", "ऋ"),
@@ -99,7 +142,11 @@ final class HinglishEngine {
         guard !w.isEmpty else { return [] }
 
         var out: [String] = []
+        let prox = lookup(w) == nil ? proximityFix(w) : nil
         if let hits = lookup(w) { out.append(contentsOf: hits) }
+        if let p = prox, let ph = lookup(p) {
+            for item in ph where !out.contains(item) { out.append(item) }
+        }
         let phon = transliterate(w, wordFinalLongI: true)
         if !phon.isEmpty && !out.contains(phon) { out.append(phon) }
 
@@ -122,7 +169,7 @@ final class HinglishEngine {
         return Array(out.prefix(maxResults))
     }
 
-    func primary(_ raw: String) -> String {
+    func primary(_ raw: String, smartProximity: Bool = true) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.unicodeScalars.contains(where: { $0.value >= 0x0900 && $0.value <= 0x097F }) {
             return raw
@@ -130,6 +177,7 @@ final class HinglishEngine {
         let w = trimmed.lowercased().filter { $0 >= "a" && $0 <= "z" }
         if w.isEmpty { return raw }
         if let first = lookup(w)?.first { return first }
+        if smartProximity, let fix = proximityFix(w), let hit = lookup(fix)?.first { return hit }
         let phon = transliterate(w, wordFinalLongI: true)
         return phon.isEmpty ? raw : phon
     }

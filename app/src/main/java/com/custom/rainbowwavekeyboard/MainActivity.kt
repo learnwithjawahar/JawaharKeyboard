@@ -684,6 +684,51 @@ private fun ColorMakerTab(
         LabeledSlider("Brightness", "${(hsv[2] * 100).roundToInt()}%", hsv[2], 0.25f..1f) { updateSlot(hsv[0], hsv[1], it) }
     }
 
+    SectionCard("Liquid Glass & Frosted Blur (iOS Style)") {
+        Text("Glass Preset", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
+        ChipStrip(GlassPreset.values().map { it.label to it }, settings.glassPreset) {
+            onUpdate(settings.copy(glassPreset = it))
+        }
+        LabeledSlider("Blur Strength", "${settings.blurStrength}%", settings.blurStrength.toFloat(), 0f..100f) {
+            onUpdate(settings.copy(blurStrength = it.roundToInt()))
+        }
+        LabeledSlider("Glass Opacity", "${settings.glassOpacity}%", settings.glassOpacity.toFloat(), 25f..100f) {
+            onUpdate(settings.copy(glassOpacity = it.roundToInt()))
+        }
+        LabeledSlider("Gloss / Refraction", "${settings.glossIntensity}%", settings.glossIntensity.toFloat(), 0f..100f) {
+            onUpdate(settings.copy(glossIntensity = it.roundToInt()))
+        }
+    }
+
+    SectionCard("Animation Controls (Complete OFF Mode)") {
+        ToggleRow(
+            title = "Enable Animations",
+            subtitle = "Turn OFF to halt every animation loop for instant zero-lag typing & battery savings",
+            checked = settings.animationsEnabled
+        ) { onUpdate(settings.copy(animationsEnabled = it)) }
+
+        if (settings.animationsEnabled) {
+            ToggleRow("Tap Wave / Ripple Effect", checked = settings.animWaveRipple) {
+                onUpdate(settings.copy(animWaveRipple = it))
+            }
+            ToggleRow("Sparkle / Particle Effect", checked = settings.animSparkles) {
+                onUpdate(settings.copy(animSparkles = it))
+            }
+            ToggleRow("Background Rainbow / Liquid Motion", checked = settings.animBgMotion) {
+                onUpdate(settings.copy(animBgMotion = it))
+            }
+            ToggleRow("Key Press Pop / Glow Animation", checked = settings.animKeyPop) {
+                onUpdate(settings.copy(animKeyPop = it))
+            }
+            LabeledSlider("Animation Speed", String.format("%.2fx", settings.animSpeed), settings.animSpeed, 0.25f..2.0f) {
+                onUpdate(settings.copy(animSpeed = it))
+            }
+            LabeledSlider("Animation Intensity", "${settings.animIntensity}%", settings.animIntensity.toFloat(), 0f..100f) {
+                onUpdate(settings.copy(animIntensity = it.roundToInt()))
+            }
+        }
+    }
+
     SectionCard("Wave & Water Splash Effects") {
         Text("Wave Pattern", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
         ChipStrip(WaveStyle.values().map { it.label to it }, settings.waveStyle) {
@@ -761,7 +806,13 @@ private fun FeaturesTab(
         }
     }
 
-    SectionCard("Gboard Smart Typing (12k EN + 6.5k HI)") {
+    SectionCard("Gboard Smart Typing (20k EN + 12k HI)") {
+        ToggleRow("Precision Touch Mode (Fix M↔N)", "Center-weighted hitboxes, edge dead-zone & micro-slide lock", settings.precisionTouchMode) {
+            onUpdate(settings.copy(precisionTouchMode = it))
+        }
+        ToggleRow("Smart Proximity Auto-Correct", "2D QWERTY-weighted English & Hinglish typo fixes", settings.smartProximityAutoCorrect) {
+            onUpdate(settings.copy(smartProximityAutoCorrect = it))
+        }
         ToggleRow("Word & Emoji Suggestions", "English (US/UK) + Hinglish + Hindi Devanagari", settings.showSuggestions) {
             onUpdate(settings.copy(showSuggestions = it))
         }

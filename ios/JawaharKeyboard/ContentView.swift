@@ -188,6 +188,45 @@ struct ContentView: View {
             }
 
             Group {
+                Text("Liquid Glass & Frosted Blur").font(.caption).foregroundColor(.cyan)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(GlassPreset.allCases, id: \.self) { gp in
+                            chip(gp.label, active: settings.glassPreset == gp) { var n = settings; n.glassPreset = gp; update(n) }
+                        }
+                    }
+                }
+                VStack(alignment: .leading) {
+                    Text("Blur Strength: \(settings.blurStrength)%").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.blurStrength) }, set: { var n = settings; n.blurStrength = Int($0); update(n) }), in: 0...100, step: 1)
+                }
+                VStack(alignment: .leading) {
+                    Text("Glass Opacity: \(settings.glassOpacity)%").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.glassOpacity) }, set: { var n = settings; n.glassOpacity = Int($0); update(n) }), in: 25...100, step: 1)
+                }
+                VStack(alignment: .leading) {
+                    Text("Gloss / Refraction: \(settings.glossIntensity)%").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.glossIntensity) }, set: { var n = settings; n.glossIntensity = Int($0); update(n) }), in: 0...100, step: 1)
+                }
+
+                Divider().background(Color.white.opacity(0.15))
+                Toggle("Enable Animations (Master OFF)", isOn: Binding(get: { settings.animationsEnabled }, set: { var n = settings; n.animationsEnabled = $0; update(n) })).foregroundColor(.white)
+                if settings.animationsEnabled {
+                    Toggle("Tap Wave / Ripple", isOn: Binding(get: { settings.animWaveRipple }, set: { var n = settings; n.animWaveRipple = $0; update(n) })).foregroundColor(.white)
+                    Toggle("Sparkles / Particles", isOn: Binding(get: { settings.animSparkles }, set: { var n = settings; n.animSparkles = $0; update(n) })).foregroundColor(.white)
+                    Toggle("Background Rainbow Motion", isOn: Binding(get: { settings.animBgMotion }, set: { var n = settings; n.animBgMotion = $0; update(n) })).foregroundColor(.white)
+                    Toggle("Key Press Pop / Glow", isOn: Binding(get: { settings.animKeyPop }, set: { var n = settings; n.animKeyPop = $0; update(n) })).foregroundColor(.white)
+                    VStack(alignment: .leading) {
+                        Text("Animation Speed: \(String(format: "%.2fx", settings.animSpeed))").font(.caption).foregroundColor(.white)
+                        Slider(value: Binding(get: { Double(settings.animSpeed) }, set: { var n = settings; n.animSpeed = CGFloat($0); update(n) }), in: 0.25...2.0)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Animation Intensity: \(settings.animIntensity)%").font(.caption).foregroundColor(.white)
+                        Slider(value: Binding(get: { Double(settings.animIntensity) }, set: { var n = settings; n.animIntensity = Int($0); update(n) }), in: 0...100, step: 1)
+                    }
+                }
+
+                Divider().background(Color.white.opacity(0.15))
                 Text("Wave Pattern").font(.caption).foregroundColor(.gray)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -244,6 +283,8 @@ struct ContentView: View {
                     }
                 }
             }
+            Toggle("Precision Touch Mode (Fix M↔N)", isOn: Binding(get: { settings.precisionTouchMode }, set: { var n = settings; n.precisionTouchMode = $0; update(n) })).foregroundColor(.white)
+            Toggle("Smart Proximity Auto-Correct", isOn: Binding(get: { settings.smartProximityAutoCorrect }, set: { var n = settings; n.smartProximityAutoCorrect = $0; update(n) })).foregroundColor(.white)
             Toggle("Number Row (1–0)", isOn: Binding(get: { settings.showNumberRow }, set: { var n = settings; n.showNumberRow = $0; update(n) })).foregroundColor(.white)
             Toggle("Auto-Correct (gile → file)", isOn: Binding(get: { settings.autoCorrect }, set: { var n = settings; n.autoCorrect = $0; update(n) })).foregroundColor(.white)
             Toggle("Grammar Check", isOn: Binding(get: { settings.grammarCheck }, set: { var n = settings; n.grammarCheck = $0; update(n) })).foregroundColor(.white)

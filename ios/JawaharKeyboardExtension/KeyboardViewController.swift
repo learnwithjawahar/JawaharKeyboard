@@ -7,10 +7,15 @@ import UIKit
 final class KeyboardViewController: UIInputViewController, RainbowKeyboardActionDelegate {
 
     private var settings = KeyboardConfigStore.load()
+    private var backdropBlurView = UIVisualEffectView()
     private var headerRow = UIStackView()
     private var langButton = UIButton(type: .system)
+    private var settingsButton = UIButton(type: .system)
     private var topBar = UIStackView()
     private var canvas = RainbowKeyboardCanvasView()
+    private var quickDrawer = UIScrollView()
+    private var quickStack = UIStackView()
+    private var showingQuickSettings = false
     private var footerLabel = UILabel()
     private var heightConstraint: NSLayoutConstraint?
 
@@ -22,7 +27,11 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     override func viewDidLoad() {
         super.viewDidLoad()
         settings = KeyboardConfigStore.load()
-        view.backgroundColor = UIColor.fromHex(settings.theme.bgBaseHex)
+        view.backgroundColor = .clear
+
+        backdropBlurView.translatesAutoresizingMaskIntoConstraints = false
+        applyBackdropMaterial()
+        view.addSubview(backdropBlurView)
 
         headerRow.axis = .horizontal
         headerRow.spacing = 5
@@ -33,13 +42,24 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         langButton.setTitleColor(.black, for: .normal)
         langButton.backgroundColor = UIColor.fromHex(0x00E5FF)
         langButton.layer.cornerRadius = 11
-        langButton.widthAnchor.constraint(equalToConstant: 50).isActive = true
+        langButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
         langButton.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             let vals = KeyboardLang.allCases
             let idx = vals.firstIndex(of: self.settings.language) ?? 0
-            let next = vals[(idx + 1) % vals.count]
-            self.didToggleLanguage(next)
+            self.didToggleLanguage(vals[(idx + 1) % vals.count])
+        }, for: .touchUpInside)
+
+        settingsButton.setTitle("⚙", for: .normal)
+        settingsButton.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .bold)
+        settingsButton.setTitleColor(.white, for: .normal)
+        settingsButton.backgroundColor = UIColor.white.withAlphaComponent(0.18)
+        settingsButton.layer.cornerRadius = 11
+        settingsButton.layer.borderWidth = 0.8
+        settingsButton.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
+        settingsButton.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        settingsButton.addAction(UIAction { [weak self] _ in
+            self?.toggleQuickSettings()
         }, for: .touchUpInside)
 
         topBar.axis = .horizontal
@@ -49,10 +69,27 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
 
         headerRow.addArrangedSubview(langButton)
         headerRow.addArrangedSubview(topBar)
+        headerRow.addArrangedSubview(settingsButton)
 
         canvas.settings = settings
         canvas.actionDelegate = self
+        canvas.borderTieProvider = { [weak self] a, b in
+            guard let self = self else { return 0 }
+            return WordAndGrammarEngine.shared.borderPrefixTieScore(
+                prefixRaw: self.currentWord, a: a, b: b,
+                language: self.settings.language, dialect: self.settings.englishDialect
+            )
+        }
         canvas.translatesAutoresizingMaskIntoConstraints = false
+
+        quickDrawer.isHidden = true
+        quickDrawer.backgroundColor = UIColor.fromHex(0x0A0D1E, alpha: 0.90)
+        quickDrawer.layer.cornerRadius = 14
+        quickDrawer.translatesAutoresizingMaskIntoConstraints = false
+        quickStack.axis = .vertical
+        quickStack.spacing = 8
+        quickStack.translatesAutoresizingMaskIntoConstraints = false
+        quickDrawer.addSubview(quickStack)
 
         footerLabel.text = "Made by Jawahar with ❤"
         footerLabel.textAlignment = .center
@@ -62,6 +99,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
 
         view.addSubview(headerRow)
         view.addSubview(canvas)
+        view.addSubview(quickDrawer)
         view.addSubview(footerLabel)
 
         let bodyH = CGFloat(236 * settings.heightPercent / 100)
@@ -69,6 +107,11 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         heightConstraint = hc
 
         NSLayoutConstraint.activate([
+            backdropBlurView.topAnchor.constraint(equalTo: view.topAnchor),
+            backdropBlurView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backdropBlurView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backdropBlurView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
             headerRow.topAnchor.constraint(equalTo: view.topAnchor, constant: 5),
             headerRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
             headerRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
@@ -78,6 +121,17 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hc,
+
+            quickDrawer.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 2),
+            quickDrawer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+            quickDrawer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            quickDrawer.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -2),
+
+            quickStack.topAnchor.constraint(equalTo: quickDrawer.topAnchor, constant: 10),
+            quickStack.leadingAnchor.constraint(equalTo: quickDrawer.leadingAnchor, constant: 10),
+            quickStack.trailingAnchor.constraint(equalTo: quickDrawer.trailingAnchor, constant: -10),
+            quickStack.bottomAnchor.constraint(equalTo: quickDrawer.bottomAnchor, constant: -10),
+            quickStack.widthAnchor.constraint(equalTo: quickDrawer.widthAnchor, constant: -20),
 
             footerLabel.topAnchor.constraint(equalTo: canvas.bottomAnchor, constant: 2),
             footerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -93,12 +147,165 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         settings = KeyboardConfigStore.load()
+        applyBackdropMaterial()
         canvas.settings = settings
         canvas.startLoop()
-        view.backgroundColor = UIColor.fromHex(settings.theme.bgBaseHex)
         heightConstraint?.constant = max(165, min(330, CGFloat(236 * settings.heightPercent / 100)))
         capturePasteboardIfAllowed()
         refreshBar()
+    }
+
+    private func applyBackdropMaterial() {
+        if #available(iOS 26.0, *), settings.glassPreset == .liquidGlass || settings.glassPreset == .glossyGlass {
+            let effect = UIGlassEffect(style: settings.glassPreset == .glossyGlass ? .clear : .regular)
+            backdropBlurView.effect = effect
+        } else if settings.glassPreset == .cleanMinimal {
+            backdropBlurView.effect = nil
+        } else {
+            backdropBlurView.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        }
+        backdropBlurView.alpha = settings.glassPreset == .cleanMinimal
+            ? 0.16
+            : CGFloat(0.45 + Double(settings.blurStrength) * 0.005)
+    }
+
+    private func saveAndApplySettings(_ next: KeyboardSettings) {
+        settings = next
+        KeyboardConfigStore.save(next)
+        applyBackdropMaterial()
+        canvas.settings = next
+        refreshBar()
+    }
+
+    private func toggleQuickSettings() {
+        showingQuickSettings.toggle()
+        quickDrawer.isHidden = !showingQuickSettings
+        canvas.isHidden = showingQuickSettings
+        settingsButton.backgroundColor = showingQuickSettings
+            ? UIColor.fromHex(0x00E5FF)
+            : UIColor.white.withAlphaComponent(0.18)
+        settingsButton.setTitleColor(showingQuickSettings ? .black : .white, for: .normal)
+        if showingQuickSettings { rebuildQuickSettings() }
+    }
+
+    private func rebuildQuickSettings() {
+        quickStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        func addToggle(_ title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.alignment = .center
+            let lbl = UILabel()
+            lbl.text = title
+            lbl.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
+            lbl.textColor = .white
+            let sw = UISwitch()
+            sw.isOn = isOn
+            sw.onTintColor = UIColor.fromHex(0x00C8FF)
+            sw.addAction(UIAction { [weak self] _ in
+                onChange(sw.isOn)
+                self?.rebuildQuickSettings()
+            }, for: .valueChanged)
+            row.addArrangedSubview(lbl)
+            row.addArrangedSubview(sw)
+            quickStack.addArrangedSubview(row)
+        }
+
+        func addSlider(_ title: String, value: Float, minVal: Float, maxVal: Float, onChange: @escaping (Float) -> Void) {
+            let lbl = UILabel()
+            lbl.text = title
+            lbl.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
+            lbl.textColor = UIColor(white: 0.85, alpha: 1)
+            let sl = UISlider()
+            sl.minimumValue = minVal
+            sl.maximumValue = maxVal
+            sl.value = value
+            sl.minimumTrackTintColor = UIColor.fromHex(0x00E5FF)
+            sl.addAction(UIAction { _ in onChange(sl.value) }, for: .valueChanged)
+            quickStack.addArrangedSubview(lbl)
+            quickStack.addArrangedSubview(sl)
+        }
+
+        let header = UILabel()
+        header.text = "Quick Settings (Liquid Glass • Anim • Accuracy)"
+        header.font = UIFont.systemFont(ofSize: 12.5, weight: .heavy)
+        header.textColor = UIColor.fromHex(0x00E5FF)
+        quickStack.addArrangedSubview(header)
+
+        // Glass Preset chips
+        let gRow = UIStackView()
+        gRow.axis = .horizontal
+        gRow.spacing = 4
+        gRow.distribution = .fillEqually
+        for preset in GlassPreset.allCases {
+            let sel = settings.glassPreset == preset
+            let b = UIButton(type: .system)
+            b.setTitle(preset.label.replacingOccurrences(of: " Glass", with: ""), for: .normal)
+            b.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .bold)
+            b.setTitleColor(sel ? .black : .white, for: .normal)
+            b.backgroundColor = sel ? UIColor.fromHex(0x00E5FF) : UIColor.white.withAlphaComponent(0.14)
+            b.layer.cornerRadius = 9
+            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            b.addAction(UIAction { [weak self] _ in
+                guard let self = self else { return }
+                var n = self.settings; n.glassPreset = preset
+                self.saveAndApplySettings(n)
+                self.rebuildQuickSettings()
+            }, for: .touchUpInside)
+            gRow.addArrangedSubview(b)
+        }
+        quickStack.addArrangedSubview(gRow)
+
+        addToggle("Enable Animations (Master)", isOn: settings.animationsEnabled) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.animationsEnabled = v; self.saveAndApplySettings(n)
+        }
+        if settings.animationsEnabled {
+            addToggle("Tap Wave / Ripple", isOn: settings.animWaveRipple) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animWaveRipple = v; self.saveAndApplySettings(n)
+            }
+            addToggle("Sparkles / Particles", isOn: settings.animSparkles) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animSparkles = v; self.saveAndApplySettings(n)
+            }
+            addToggle("Background Motion", isOn: settings.animBgMotion) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animBgMotion = v; self.saveAndApplySettings(n)
+            }
+            addToggle("Key Press Pop", isOn: settings.animKeyPop) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animKeyPop = v; self.saveAndApplySettings(n)
+            }
+            addSlider("Animation Speed (\(String(format: "%.2fx", settings.animSpeed)))", value: Float(settings.animSpeed), minVal: 0.25, maxVal: 2.0) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animSpeed = CGFloat(v); self.saveAndApplySettings(n)
+            }
+            addSlider("Animation Intensity (\(settings.animIntensity)%)", value: Float(settings.animIntensity), minVal: 0, maxVal: 100) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animIntensity = Int(v); self.saveAndApplySettings(n)
+            }
+        }
+        addSlider("Blur Strength (\(settings.blurStrength)%)", value: Float(settings.blurStrength), minVal: 0, maxVal: 100) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.blurStrength = Int(v); self.saveAndApplySettings(n)
+        }
+        addSlider("Glass Opacity (\(settings.glassOpacity)%)", value: Float(settings.glassOpacity), minVal: 25, maxVal: 100) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.glassOpacity = Int(v); self.saveAndApplySettings(n)
+        }
+        addSlider("Gloss / Refraction (\(settings.glossIntensity)%)", value: Float(settings.glossIntensity), minVal: 0, maxVal: 100) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.glossIntensity = Int(v); self.saveAndApplySettings(n)
+        }
+        addToggle("Precision Touch (Fix M↔N)", isOn: settings.precisionTouchMode) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.precisionTouchMode = v; self.saveAndApplySettings(n)
+        }
+        addToggle("Smart Proximity Auto-Correct", isOn: settings.smartProximityAutoCorrect) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.smartProximityAutoCorrect = v; self.saveAndApplySettings(n)
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -268,7 +475,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         }
         if isBoundary && !currentWord.isEmpty && !inEmailField {
             if settings.language == .hinglish {
-                let dev = HinglishEngine.shared.primary(currentWord)
+                let dev = HinglishEngine.shared.primary(currentWord, smartProximity: settings.smartProximityAutoCorrect)
                 if dev != currentWord {
                     for _ in 0..<currentWord.count { textDocumentProxy.deleteBackward() }
                     textDocumentProxy.insertText(dev + text)
@@ -278,7 +485,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
                     applyAutoShiftIfNeeded()
                     return
                 }
-            } else if settings.language == .english && settings.autoCorrect,
+            } else if settings.language == .english && settings.autoCorrect && settings.smartProximityAutoCorrect,
                       let fix = WordAndGrammarEngine.shared.bestAutoCorrect(currentWord, dialect: settings.englishDialect) {
                 for _ in 0..<currentWord.count { textDocumentProxy.deleteBackward() }
                 textDocumentProxy.insertText(fix + text)
@@ -328,7 +535,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     func didEnter() {
         saveEmailIfPresent(in: textDocumentProxy.documentContextBeforeInput ?? "")
         if !currentWord.isEmpty && settings.language == .hinglish {
-            let dev = HinglishEngine.shared.primary(currentWord)
+            let dev = HinglishEngine.shared.primary(currentWord, smartProximity: settings.smartProximityAutoCorrect)
             for _ in 0..<currentWord.count { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(dev)
             currentWord = ""

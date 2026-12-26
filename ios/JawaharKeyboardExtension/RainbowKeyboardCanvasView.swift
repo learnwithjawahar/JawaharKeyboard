@@ -18,7 +18,24 @@ private struct IOSKeyDef {
     let label: String
     let action: String
     let isSpecial: Bool
+    let isLetter: Bool
     let index: Int
+}
+
+private final class ActiveIOSTouch {
+    var key: IOSKeyDef?
+    let downPoint: CGPoint
+    let downTime: TimeInterval
+    var lastCursorX: CGFloat
+    var cursorMode = false
+    var committed = false
+
+    init(key: IOSKeyDef?, downPoint: CGPoint, downTime: TimeInterval) {
+        self.key = key
+        self.downPoint = downPoint
+        self.downTime = downTime
+        self.lastCursorX = downPoint.x
+    }
 }
 
 private struct IOSRipple {
@@ -41,16 +58,31 @@ private struct IOSParticle {
     let life: TimeInterval
 }
 
-/// Lightweight CADisplayLink + CoreGraphics rainbow wave & water splash keyboard view for iOS.
-/// Tuned for iOS Keyboard Extension ~48MB RAM cap (bounded particles, no heavy offscreen caches).
+/// Lightweight CADisplayLink + CoreGraphics Liquid Glass rainbow keyboard view for iOS.
+/// Supports true-stop Animation OFF, 4-layer accuracy (N/M fix, dead-zone, touch-lock, multi-touch rollover).
 final class RainbowKeyboardCanvasView: UIView {
 
     weak var actionDelegate: RainbowKeyboardActionDelegate?
+    var borderTieProvider: ((Character, Character) -> Int)?
 
     var settings: KeyboardSettings = KeyboardConfigStore.load() {
         didSet {
             if oldValue != settings {
-                buildKeys()
+                let layoutChanged = oldValue.showNumberRow != settings.showNumberRow ||
+                    oldValue.language != settings.language ||
+                    oldValue.englishDialect != settings.englishDialect
+                if !settings.animationsEnabled {
+                    ripples.removeAll()
+                    particles.removeAll()
+                    flashes.removeAll()
+                    stopLoop()
+                } else {
+                    if !settings.animWaveRipple { ripples.removeAll() }
+                    if !settings.animSparkles { particles.removeAll() }
+                    if !settings.animKeyPop { flashes.removeAll() }
+                    if needsAnimationLoop() { startLoop() } else { stopLoop() }
+                }
+                if layoutChanged { buildKeys() }
                 setNeedsDisplay()
             }
         }
@@ -87,10 +119,8 @@ final class RainbowKeyboardCanvasView: UIView {
     private var lastTapNx: CGFloat = 0.5
     private var lastTapNy: CGFloat = 0.5
     private var lastShiftTap: TimeInterval = 0
-    private var activeKey: IOSKeyDef?
-    private var downPoint: CGPoint = .zero
-    private var lastCursorX: CGFloat = 0
-    private var cursorMode = false
+    private var activeTouches: [ObjectIdentifier: ActiveIOSTouch] = [:]
+    private let touchSlop: CGFloat = 12.0
     private var delTimer: Timer?
     private let impact = UIImpactFeedbackGenerator(style: .light)
 
@@ -101,14 +131,17 @@ final class RainbowKeyboardCanvasView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
-        backgroundColor = .black
-        startLoop()
+        isOpaque = false
+        backgroundColor = .clear
+        if needsAnimationLoop() { startLoop() }
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         isMultipleTouchEnabled = true
-        startLoop()
+        isOpaque = false
+        backgroundColor = .clear
+        if needsAnimationLoop() { startLoop() }
     }
 
     deinit {
@@ -116,8 +149,19 @@ final class RainbowKeyboardCanvasView: UIView {
         delTimer?.invalidate()
     }
 
+    private func needsAnimationLoop() -> Bool {
+        guard settings.animationsEnabled else { return false }
+        let hasBg = settings.animBgMotion && settings.animSpeed > 0.01 && settings.animIntensity > 0
+        let hasTransient = !ripples.isEmpty || !particles.isEmpty || !flashes.isEmpty || abs(targetHueShift - shownHueShift) > 0.2
+        return hasBg || hasTransient
+    }
+
     func startLoop() {
-        displayLink?.invalidate()
+        guard needsAnimationLoop() else {
+            stopLoop()
+            return
+        }
+        guard displayLink == nil else { return }
         lastFrame = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(onTick))
         link.add(to: .main, forMode: .common)
@@ -140,15 +184,19 @@ final class RainbowKeyboardCanvasView: UIView {
         let now = CACurrentMediaTime()
         let dt = min(0.05, max(0.0, now - lastFrame))
         lastFrame = now
-        animTime += CGFloat(dt) * settings.waveSpeed
+        let bgOn = settings.animationsEnabled && settings.animBgMotion && settings.animIntensity > 0
+        if bgOn {
+            animTime += CGFloat(dt) * settings.animSpeed
+        }
         let delta = targetHueShift - shownHueShift
-        if abs(delta) > 0.2 {
+        if bgOn && abs(delta) > 0.2 {
             shownHueShift += delta * CGFloat(min(1.0, dt * 11.0))
         } else {
             shownHueShift = targetHueShift
         }
-        if settings.waveSpeed > 0.01 || !ripples.isEmpty || !particles.isEmpty || !flashes.isEmpty || abs(delta) > 0.2 {
-            setNeedsDisplay()
+        setNeedsDisplay()
+        if !needsAnimationLoop() {
+            stopLoop()
         }
     }
 
@@ -182,7 +230,7 @@ final class RainbowKeyboardCanvasView: UIView {
                 for (c, item) in row.enumerated() {
                     let rect = CGRect(x: CGFloat(c) * cw + padX, y: topPad + CGFloat(r) * rh + padY, width: cw - padX * 2, height: rh - padY * 2)
                     let special = ["DEL", "ENTER", "PAGE:ALPHA", "SPACE"].contains(item.1)
-                    keys.append(IOSKeyDef(rect: rect, label: item.0, action: item.1, isSpecial: special, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: item.0, action: item.1, isSpecial: special, isLetter: false, index: idx))
                     idx += 1
                 }
             }
@@ -231,27 +279,35 @@ final class RainbowKeyboardCanvasView: UIView {
         for (tokens, weight) in rows {
             let rh = usableH * (weight / totalW)
             let isHome = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "a"
-            let inset = isHome ? w * 0.048 : 0
-            let units = tokens.reduce(CGFloat(0)) { $0 + (["SHIFT", "DEL", "SYM1", "SYM2", "HIMORE"].contains($1) ? 1.48 : 1.0) }
+            let isBottomEn = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "SHIFT"
+            // Calibrated Apple HIG / KeyboardKit geometry: Z-M widened (1.02u) for accurate N/M thumb hits.
+            let inset = isHome ? w * 0.050 : 0
+            func unit(_ tok: String) -> CGFloat {
+                if isBottomEn && (tok == "SHIFT" || tok == "DEL") { return 1.43 }
+                if isBottomEn { return 1.02 }
+                return ["SHIFT", "DEL", "SYM1", "SYM2", "HIMORE"].contains(tok) ? 1.48 : 1.0
+            }
+            let units = tokens.reduce(CGFloat(0)) { $0 + unit($1) }
             var curX = inset
             for tok in tokens {
-                let u: CGFloat = ["SHIFT", "DEL", "SYM1", "SYM2", "HIMORE"].contains(tok) ? 1.48 : 1.0
+                let u = unit(tok)
                 let kw = (w - inset * 2) * (u / units)
                 let rect = CGRect(x: curX + padX, y: curY + padY, width: kw - padX * 2, height: rh - padY * 2)
                 switch tok {
                 case "SHIFT":
-                    keys.append(IOSKeyDef(rect: rect, label: "⇧", action: "SHIFT", isSpecial: true, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: "⇧", action: "SHIFT", isSpecial: true, isLetter: false, index: idx))
                 case "HIMORE":
-                    keys.append(IOSKeyDef(rect: rect, label: hindiPage == 0 ? "अआ" : "कख", action: "HIMORE", isSpecial: true, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: hindiPage == 0 ? "अआ" : "कख", action: "HIMORE", isSpecial: true, isLetter: false, index: idx))
                 case "DEL":
-                    keys.append(IOSKeyDef(rect: rect, label: "⌫", action: "DEL", isSpecial: true, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: "⌫", action: "DEL", isSpecial: true, isLetter: false, index: idx))
                 case "SYM1":
-                    keys.append(IOSKeyDef(rect: rect, label: "?123", action: "PAGE:SYM1", isSpecial: true, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: "?123", action: "PAGE:SYM1", isSpecial: true, isLetter: false, index: idx))
                 case "SYM2":
-                    keys.append(IOSKeyDef(rect: rect, label: "=\\<", action: "PAGE:SYM2", isSpecial: true, index: idx))
+                    keys.append(IOSKeyDef(rect: rect, label: "=\\<", action: "PAGE:SYM2", isSpecial: true, isLetter: false, index: idx))
                 default:
                     let disp = (page == .alpha && isLatin && shiftState != .off) ? tok.uppercased() : tok
-                    keys.append(IOSKeyDef(rect: rect, label: disp, action: "TXT:\(disp)", isSpecial: false, index: idx))
+                    let letter = page == .alpha && tok.count == 1 && (tok.first?.isLetter == true || settings.language == .hindi)
+                    keys.append(IOSKeyDef(rect: rect, label: disp, action: "TXT:\(disp)", isSpecial: false, isLetter: letter, index: idx))
                 }
                 idx += 1
                 curX += kw
@@ -280,26 +336,62 @@ final class RainbowKeyboardCanvasView: UIView {
             let bw = w * (u / bUnits)
             let rect = CGRect(x: bx + padX, y: curY + padY, width: bw - padX * 2, height: (h - botPad) - (curY + padY))
             let special = !["TXT:,", "TXT:.", "TXT:।"].contains(act)
-            keys.append(IOSKeyDef(rect: rect, label: lbl, action: act, isSpecial: special, index: idx))
+            keys.append(IOSKeyDef(rect: rect, label: lbl, action: act, isSpecial: special, isLetter: false, index: idx))
             idx += 1
             bx += bw
         }
     }
 
-    private func findKey(at pt: CGPoint) -> IOSKeyDef? {
-        if let hit = keys.first(where: { $0.rect.contains(pt) }) { return hit }
-        return keys.min(by: {
-            hypot(pt.x - $0.rect.midX, pt.y - $0.rect.midY) < hypot(pt.x - $1.rect.midX, pt.y - $1.rect.midY)
-        }).flatMap {
-            (abs(pt.x - $0.rect.midX) <= $0.rect.width * 0.78 && abs(pt.y - $0.rect.midY) <= $0.rect.height * 0.78) ? $0 : nil
+    private func findKey(at pt: CGPoint, useBias: Bool = true) -> IOSKeyDef? {
+        guard !keys.isEmpty else { return nil }
+        if !settings.precisionTouchMode {
+            if let hit = keys.first(where: { $0.rect.contains(pt) }) { return hit }
+            return keys.min(by: {
+                hypot(pt.x - $0.rect.midX, pt.y - $0.rect.midY) < hypot(pt.x - $1.rect.midX, pt.y - $1.rect.midY)
+            }).flatMap {
+                (abs(pt.x - $0.rect.midX) <= $0.rect.width * 0.78 && abs(pt.y - $0.rect.midY) <= $0.rect.height * 0.78) ? $0 : nil
+            }
         }
+        // 1) Core hit inside 10% horizontal edge dead-zone wins immediately.
+        if let core = keys.first(where: { k in
+            let inset = k.rect.width * 0.10
+            return pt.y >= k.rect.minY && pt.y <= k.rect.maxY && pt.x >= k.rect.minX + inset && pt.x <= k.rect.maxX - inset
+        }) {
+            return core
+        }
+        // 2) Border/gutter -> nearest 2 centers with subtle dictionary-prefix tie-break (fixes M<->N!).
+        let cands = keys
+            .filter { pt.y >= $0.rect.minY - $0.rect.height * 0.28 && pt.y <= $0.rect.maxY + $0.rect.height * 0.28 }
+            .filter { abs(pt.x - $0.rect.midX) <= $0.rect.width * 0.90 }
+            .sorted { a, b in
+                let da = pow((pt.x - a.rect.midX) / max(1, a.rect.width * 0.5), 2) + pow((pt.y - a.rect.midY) / max(1, a.rect.height * 0.5), 2)
+                let db = pow((pt.x - b.rect.midX) / max(1, b.rect.width * 0.5), 2) + pow((pt.y - b.rect.midY) / max(1, b.rect.height * 0.5), 2)
+                return da < db
+            }
+        guard let first = cands.first else { return nil }
+        if useBias && settings.smartProximityAutoCorrect, let second = cands.dropFirst().first,
+           first.isLetter && second.isLetter, let tie = borderTieProvider {
+            let d1 = abs(pt.x - first.rect.midX)
+            let d2 = abs(pt.x - second.rect.midX)
+            if abs(d1 - d2) / max(1, d1 + d2) <= 0.24,
+               let c1 = first.label.lowercased().first, let c2 = second.label.lowercased().first, c1 != c2,
+               tie(c1, c2) < 0 {
+                return second
+            }
+        }
+        return first
     }
 
     private func spawnSplash(at pt: CGPoint, key: IOSKeyDef?) {
+        guard settings.animationsEnabled else {
+            setNeedsDisplay()
+            return
+        }
         let now = CACurrentMediaTime()
+        let effInt = CGFloat(settings.animIntensity) / 100.0
         lastTapNx = max(0, min(1, pt.x / max(1, bounds.width)))
         lastTapNy = max(0, min(1, pt.y / max(1, bounds.height)))
-        if settings.tapColorShift { targetHueShift += settings.tapShiftStep }
+        if settings.tapColorShift && settings.animBgMotion { targetHueShift += settings.tapShiftStep }
         let color = RainbowColorEngine.keyColor(
             palette: settings.activePalette,
             waveStyle: settings.waveStyle,
@@ -310,64 +402,26 @@ final class RainbowKeyboardCanvasView: UIView {
             distinctKeys: settings.distinctKeyColors,
             lastTapNx: lastTapNx, lastTapNy: lastTapNy
         )
-        if let k = key { flashes[k.index] = (color, now) }
-        ripples.append(IOSRipple(x: pt.x, y: pt.y, start: now, color: color, maxR: 115 * settings.splashIntensity, seed: CGFloat.random(in: 0...50)))
-        if ripples.count > 7 { ripples.removeFirst() }
-
-        let count = Int(10 * settings.splashIntensity)
-        for i in 0..<max(6, min(16, count)) {
-            let ang = (2 * .pi * Double(i) / Double(max(1, count))) + Double.random(in: -0.2...0.2)
-            let spd = CGFloat.random(in: 2.0...4.8) * settings.splashIntensity
-            let pCol = (i % 3 == 0) ? color : RainbowColorEngine.shiftHue(color, degrees: CGFloat(i * 31))
-            particles.append(IOSParticle(x: pt.x, y: pt.y, vx: CGFloat(cos(ang)) * spd, vy: CGFloat(sin(ang)) * spd - 1.6, color: pCol, size: CGFloat.random(in: 2.5...5.2), start: now, life: Double.random(in: 0.45...0.72)))
+        if let k = key, settings.animKeyPop { flashes[k.index] = (color, now) }
+        if settings.animWaveRipple && effInt > 0.02 {
+            ripples.append(IOSRipple(x: pt.x, y: pt.y, start: now, color: color, maxR: 115 * settings.splashIntensity * effInt, seed: CGFloat.random(in: 0...50)))
+            if ripples.count > 7 { ripples.removeFirst() }
         }
-        if particles.count > 72 { particles.removeFirst(particles.count - 72) }
+        if settings.animSparkles && effInt > 0.02 {
+            let count = Int(10 * settings.splashIntensity * effInt)
+            for i in 0..<max(4, min(16, count)) {
+                let ang = (2 * .pi * Double(i) / Double(max(1, count))) + Double.random(in: -0.2...0.2)
+                let spd = CGFloat.random(in: 2.0...4.8) * settings.splashIntensity * effInt
+                let pCol = (i % 3 == 0) ? color : RainbowColorEngine.shiftHue(color, degrees: CGFloat(i * 31))
+                particles.append(IOSParticle(x: pt.x, y: pt.y, vx: CGFloat(cos(ang)) * spd, vy: CGFloat(sin(ang)) * spd - 1.6, color: pCol, size: CGFloat.random(in: 2.5...5.2), start: now, life: Double.random(in: 0.45...0.72)))
+            }
+            if particles.count > 72 { particles.removeFirst(particles.count - 72) }
+        }
+        if needsAnimationLoop() { startLoop() }
         setNeedsDisplay()
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        let pt = t.location(in: self)
-        downPoint = pt
-        lastCursorX = pt.x
-        cursorMode = false
-        let hit = findKey(at: pt)
-        activeKey = hit
-        spawnSplash(at: pt, key: hit)
-        if let k = hit {
-            if settings.hapticEnabled { impact.impactOccurred() }
-            if k.action == "DEL" {
-                actionDelegate?.didDeleteChar()
-                delTimer?.invalidate()
-                delTimer = Timer.scheduledTimer(withTimeInterval: 0.36, repeats: false) { [weak self] _ in
-                    self?.delTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
-                        self?.actionDelegate?.didDeleteChar()
-                    }
-                }
-            }
-        }
-    }
-
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, let k = activeKey, k.action == "SPACE" else { return }
-        let pt = t.location(in: self)
-        if abs(pt.x - downPoint.x) > 12 {
-            cursorMode = true
-            let diff = pt.x - lastCursorX
-            if abs(diff) >= 14 {
-                let steps = Int(diff / 14)
-                actionDelegate?.didMoveCursor(steps: steps)
-                lastCursorX += CGFloat(steps) * 14
-            }
-        }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        delTimer?.invalidate()
-        delTimer = nil
-        defer { activeKey = nil; cursorMode = false }
-        guard !cursorMode, let k = activeKey, k.action != "DEL" else { return }
-
+    private func executeAction(_ k: IOSKeyDef) {
         if k.action.hasPrefix("TXT:") {
             let txt = String(k.action.dropFirst(4))
             actionDelegate?.didCommitText(txt)
@@ -399,11 +453,85 @@ final class RainbowKeyboardCanvasView: UIView {
         }
     }
 
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let now = CACurrentMediaTime()
+        // True multi-touch rollover: commit already-held text keys in exact press order!
+        let existing = activeTouches.values
+            .filter { !$0.committed && !$0.cursorMode && $0.key?.action.hasPrefix("TXT:") == true }
+            .sorted { $0.downTime < $1.downTime }
+        for prev in existing {
+            prev.committed = true
+            if let pk = prev.key { executeAction(pk) }
+        }
+
+        for t in touches {
+            let pt = t.location(in: self)
+            let hit = findKey(at: pt, useBias: true)
+            activeTouches[ObjectIdentifier(t)] = ActiveIOSTouch(key: hit, downPoint: pt, downTime: now)
+            spawnSplash(at: pt, key: hit)
+            if let k = hit {
+                if settings.hapticEnabled { impact.impactOccurred() }
+                if k.action == "DEL" {
+                    actionDelegate?.didDeleteChar()
+                    delTimer?.invalidate()
+                    delTimer = Timer.scheduledTimer(withTimeInterval: 0.36, repeats: false) { [weak self] _ in
+                        self?.delTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+                            self?.actionDelegate?.didDeleteChar()
+                        }
+                    }
+                }
+            }
+        }
+        setNeedsDisplay()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let state = activeTouches[ObjectIdentifier(t)], let k = state.key else { continue }
+            let pt = t.location(in: self)
+            if k.action == "SPACE" {
+                if abs(pt.x - state.downPoint.x) > 12 {
+                    state.cursorMode = true
+                    let diff = pt.x - state.lastCursorX
+                    if abs(diff) >= 14 {
+                        let steps = Int(diff / 14)
+                        actionDelegate?.didMoveCursor(steps: steps)
+                        state.lastCursorX += CGFloat(steps) * 14
+                    }
+                }
+            } else if !state.committed && k.action.hasPrefix("TXT:") &&
+                        hypot(pt.x - state.downPoint.x, pt.y - state.downPoint.y) >= touchSlop {
+                // Touch-lock: switch only on deliberate drag into another key's inner 72% core.
+                if let cand = findKey(at: pt, useBias: false), cand.index != k.index {
+                    let hx = cand.rect.width * 0.36
+                    let hy = cand.rect.height * 0.36
+                    if abs(pt.x - cand.rect.midX) <= hx && abs(pt.y - cand.rect.midY) <= hy {
+                        state.key = cand
+                        setNeedsDisplay()
+                    }
+                }
+            }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let state = activeTouches.removeValue(forKey: ObjectIdentifier(t)) else { continue }
+            if state.key?.action == "DEL" { delTimer?.invalidate(); delTimer = nil }
+            if !state.cursorMode && !state.committed, let k = state.key, k.action != "DEL" {
+                executeAction(k)
+            }
+        }
+        setNeedsDisplay()
+    }
+
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        delTimer?.invalidate()
-        delTimer = nil
-        activeKey = nil
-        cursorMode = false
+        for t in touches {
+            if let s = activeTouches.removeValue(forKey: ObjectIdentifier(t)), s.key?.action == "DEL" {
+                delTimer?.invalidate(); delTimer = nil
+            }
+        }
+        setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
@@ -413,57 +541,70 @@ final class RainbowKeyboardCanvasView: UIView {
         let now = CACurrentMediaTime()
         let palette = settings.activePalette
 
-        // 1. Deep cosmic base + theme atmospheric effects
-        ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex).cgColor)
+        // 1. Translucent tint letting native iOS Liquid Glass / UIBlurEffect shine behind keys.
+        let bgAlpha: CGFloat
+        switch settings.glassPreset {
+        case .cleanMinimal: bgAlpha = 0.86
+        case .frostedBlur: bgAlpha = CGFloat(0.28 + Double(settings.glassOpacity) * 0.004)
+        case .glossyGlass: bgAlpha = CGFloat(0.38 + Double(settings.glassOpacity) * 0.004)
+        case .liquidGlass: bgAlpha = CGFloat(0.24 + Double(settings.glassOpacity) * 0.004)
+        }
+        ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex, alpha: bgAlpha).cgColor)
         ctx.fill(bounds)
-        drawAtmosphere(ctx, w: w, h: h, palette: palette)
+        if settings.animationsEnabled && settings.animBgMotion {
+            drawAtmosphere(ctx, w: w, h: h, palette: palette)
+        }
 
-        // 2. Sculpted 3D rainbow / glass / neon keycaps
+        // 2. Liquid Glass keycaps
         for k in keys {
             drawKey(ctx, k: k, w: w, h: h, palette: palette, now: now)
         }
 
-        // 3. Undulating water splash ripples
-        ripples.removeAll { now - $0.start > 0.72 }
-        for rp in ripples {
-            let age = CGFloat((now - rp.start) / 0.72)
-            for ring in 0..<3 {
-                let p = max(0, min(1, (age - CGFloat(ring) * 0.11) / 0.85))
-                if p <= 0 { continue }
-                let rad = rp.maxR * (1 - pow(1 - p, 2))
-                let col = RainbowColorEngine.shiftHue(rp.color, degrees: CGFloat(ring) * 52 + age * 120)
-                ctx.setStrokeColor(col.withAlphaComponent((1 - p) * 0.9).cgColor)
-                ctx.setLineWidth(max(1.0, (4.2 - CGFloat(ring)) * (1 - p * 0.55)))
-                if settings.splashStyle == .waterDrop || settings.splashStyle == .wavePulse {
-                    let path = UIBezierPath()
-                    let wobble = 3.2 * (1 - p) * settings.splashIntensity
-                    for s in 0...24 {
-                        let th = CGFloat(s) * 2 * .pi / 24
-                        let rr = rad + sin(th * 6 + rp.seed + age * 10) * wobble
-                        let pt = CGPoint(x: rp.x + cos(th) * rr, y: rp.y + sin(th) * rr)
-                        if s == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        // 3. Undulating water splash ripples (gated cleanly)
+        if settings.animationsEnabled && settings.animWaveRipple {
+            ripples.removeAll { now - $0.start > 0.72 }
+            for rp in ripples {
+                let age = CGFloat((now - rp.start) / 0.72)
+                for ring in 0..<3 {
+                    let p = max(0, min(1, (age - CGFloat(ring) * 0.11) / 0.85))
+                    if p <= 0 { continue }
+                    let rad = rp.maxR * (1 - pow(1 - p, 2))
+                    let col = RainbowColorEngine.shiftHue(rp.color, degrees: CGFloat(ring) * 52 + age * 120)
+                    ctx.setStrokeColor(col.withAlphaComponent((1 - p) * 0.9).cgColor)
+                    ctx.setLineWidth(max(1.0, (4.2 - CGFloat(ring)) * (1 - p * 0.55)))
+                    if settings.splashStyle == .waterDrop || settings.splashStyle == .wavePulse {
+                        let path = UIBezierPath()
+                        let wobble = 3.2 * (1 - p) * settings.splashIntensity
+                        for s in 0...24 {
+                            let th = CGFloat(s) * 2 * .pi / 24
+                            let rr = rad + sin(th * 6 + rp.seed + age * 10) * wobble
+                            let pt = CGPoint(x: rp.x + cos(th) * rr, y: rp.y + sin(th) * rr)
+                            if s == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                        }
+                        path.close()
+                        ctx.addPath(path.cgPath)
+                        ctx.strokePath()
+                    } else {
+                        ctx.strokeEllipse(in: CGRect(x: rp.x - rad, y: rp.y - rad, width: rad * 2, height: rad * 2))
                     }
-                    path.close()
-                    ctx.addPath(path.cgPath)
-                    ctx.strokePath()
-                } else {
-                    ctx.strokeEllipse(in: CGRect(x: rp.x - rad, y: rp.y - rad, width: rad * 2, height: rad * 2))
                 }
             }
         }
 
-        // 4. Water droplets / sparkles
-        var nextParticles: [IOSParticle] = []
-        for var p in particles {
-            let age = CGFloat((now - p.start) / p.life)
-            if age >= 1 { continue }
-            p.x += p.vx; p.y += p.vy; p.vx *= 0.96; p.vy += 0.22
-            ctx.setFillColor(p.color.withAlphaComponent(1 - age * age).cgColor)
-            let r = p.size * (1 - age * 0.4)
-            ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
-            nextParticles.append(p)
+        // 4. Water droplets / sparkles (gated cleanly)
+        if settings.animationsEnabled && settings.animSparkles {
+            var nextParticles: [IOSParticle] = []
+            for var p in particles {
+                let age = CGFloat((now - p.start) / p.life)
+                if age >= 1 { continue }
+                p.x += p.vx; p.y += p.vy; p.vx *= 0.96; p.vy += 0.22
+                ctx.setFillColor(p.color.withAlphaComponent(1 - age * age).cgColor)
+                let r = p.size * (1 - age * 0.4)
+                ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
+                nextParticles.append(p)
+            }
+            particles = nextParticles
         }
-        particles = nextParticles
         flashes = flashes.filter { now - $0.value.start < 0.44 }
     }
 
@@ -568,46 +709,86 @@ final class RainbowKeyboardCanvasView: UIView {
                 col = RainbowColorEngine.lerp(col, f.color, t: flashStr * 0.85)
             }
         }
+        let isPressed = activeTouches.values.contains { $0.key?.index == k.index && !$0.cursorMode && !$0.committed }
         let r = min(settings.keyCornerRadius, min(k.rect.width, k.rect.height) * 0.44)
         let path = UIBezierPath(roundedRect: k.rect, cornerRadius: r)
         let isMutedSpecial = k.isSpecial && k.action != "ENTER" && k.action != "SPACE" && !(k.action == "SHIFT" && shiftState != .off)
+        let glassOp = max(0.25, min(1.0, CGFloat(settings.glassOpacity) / 100.0))
+        let gloss = max(0.0, min(1.0, CGFloat(settings.glossIntensity) / 100.0))
+
+        ctx.saveGState()
+        if settings.animationsEnabled && settings.animKeyPop && isPressed {
+            ctx.translateBy(x: k.rect.midX, y: k.rect.midY)
+            ctx.scaleBy(x: 0.94, y: 0.94)
+            ctx.translateBy(x: -k.rect.midX, y: -k.rect.midY)
+        }
 
         let textColor: UIColor
-        switch settings.keyColorMode {
-        case .distinctFill:
-            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.2), cornerRadius: r)
-            ctx.setFillColor((isMutedSpecial ? UIColor.black.withAlphaComponent(0.65) : RainbowColorEngine.vividShade(col, hueDelta: 14, valueScale: 0.42)).cgColor)
-            ctx.addPath(lip.cgPath); ctx.fillPath()
-
-            let fill = isMutedSpecial ? RainbowColorEngine.lerp(UIColor.fromHex(0x141830), col, t: 0.22) : col
-            ctx.setFillColor(fill.withAlphaComponent(0.92).cgColor)
+        if settings.glassPreset == .cleanMinimal {
+            let fill = isPressed ? RainbowColorEngine.lerp(UIColor.fromHex(0x283052), col, t: 0.35)
+                : (isMutedSpecial ? UIColor.fromHex(0x13172A) : UIColor.fromHex(0x1E2440))
+            ctx.setFillColor(fill.withAlphaComponent(0.72 + glassOp * 0.25).cgColor)
             ctx.addPath(path.cgPath); ctx.fillPath()
-
-            ctx.setStrokeColor((isMutedSpecial ? col : UIColor.white).withAlphaComponent(flashStr > 0.2 ? 0.95 : 0.42).cgColor)
-            ctx.setLineWidth(flashStr > 0.2 ? 1.8 : 1.0)
-            ctx.addPath(path.cgPath); ctx.strokePath()
-            textColor = isMutedSpecial ? .white : RainbowColorEngine.contrastText(on: fill)
-
-        case .glowGlass:
-            ctx.setFillColor(UIColor.fromHex(0x0A0D1E, alpha: 0.86).cgColor)
-            ctx.addPath(path.cgPath); ctx.fillPath()
-            ctx.setFillColor(col.withAlphaComponent((isMutedSpecial ? 0.22 : 0.34) + flashStr * 0.4).cgColor)
-            ctx.addPath(path.cgPath); ctx.fillPath()
-            ctx.setStrokeColor(col.withAlphaComponent(0.85).cgColor)
-            ctx.setLineWidth(1.5 + flashStr)
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.9 : 0.22).cgColor)
+            ctx.setLineWidth(0.75)
             ctx.addPath(path.cgPath); ctx.strokePath()
             textColor = .white
+        } else {
+            switch settings.keyColorMode {
+            case .distinctFill:
+                let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: r)
+                ctx.setFillColor(UIColor.black.withAlphaComponent(0.38).cgColor)
+                ctx.addPath(lip.cgPath); ctx.fillPath()
 
-        case .neonOutline:
-            ctx.setFillColor((flashStr > 0.3 ? col.withAlphaComponent(0.45 + flashStr * 0.4) : UIColor.fromHex(0x060711, alpha: 0.88)).cgColor)
-            ctx.addPath(path.cgPath); ctx.fillPath()
-            ctx.setStrokeColor(col.withAlphaComponent(0.42 + flashStr * 0.4).cgColor)
-            ctx.setLineWidth(4.0)
-            ctx.addPath(path.cgPath); ctx.strokePath()
-            ctx.setStrokeColor(col.withAlphaComponent(0.98).cgColor)
-            ctx.setLineWidth(1.6)
-            ctx.addPath(path.cgPath); ctx.strokePath()
-            textColor = flashStr > 0.3 ? .white : RainbowColorEngine.lerp(col, .white, t: 0.45)
+                let baseFill = isMutedSpecial ? RainbowColorEngine.lerp(UIColor.fromHex(0x1B203B), col, t: isPressed ? 0.45 : 0.16)
+                    : (settings.glassPreset == .frostedBlur ? RainbowColorEngine.lerp(col, .white, t: 0.18) : col)
+                let fillA = (settings.glassPreset == .frostedBlur ? 0.42 : 0.54) + glassOp * 0.36
+                ctx.setFillColor(baseFill.withAlphaComponent(min(0.95, fillA)).cgColor)
+                ctx.addPath(path.cgPath); ctx.fillPath()
+
+                // Curved liquid specular sheen (top 38-46% scaled by glossIntensity)
+                if gloss > 0.04 {
+                    let sheenH = k.rect.height * (settings.glassPreset == .glossyGlass ? 0.46 : 0.39)
+                    let sheenRect = CGRect(x: k.rect.minX + 1.5, y: k.rect.minY + 1.2, width: k.rect.width - 3, height: sheenH)
+                    let sheenPath = UIBezierPath(roundedRect: sheenRect, cornerRadius: r * 0.8)
+                    ctx.saveGState()
+                    ctx.addPath(sheenPath.cgPath); ctx.clip()
+                    let topA = (isPressed ? 0.62 : (settings.glassPreset == .glossyGlass ? 0.52 : 0.40)) * gloss
+                    if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                             colors: [UIColor.white.withAlphaComponent(topA).cgColor, UIColor.clear.cgColor] as CFArray,
+                                             locations: [0, 1]) {
+                        ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: sheenRect.minY), end: CGPoint(x: 0, y: sheenRect.maxY), options: [])
+                    }
+                    ctx.restoreGState()
+                }
+
+                // Fine 0.85pt luminous refractive rim
+                ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.95 : (0.38 + 0.35 * gloss)).cgColor)
+                ctx.setLineWidth(isPressed ? 1.35 : 0.85)
+                ctx.addPath(path.cgPath); ctx.strokePath()
+                textColor = isMutedSpecial ? .white : RainbowColorEngine.contrastText(on: baseFill)
+
+            case .glowGlass:
+                ctx.setFillColor(UIColor.fromHex(0x0A0D1E, alpha: 0.46 + glassOp * 0.38).cgColor)
+                ctx.addPath(path.cgPath); ctx.fillPath()
+                ctx.setFillColor(col.withAlphaComponent((isMutedSpecial ? 0.18 : 0.28) + flashStr * 0.38).cgColor)
+                ctx.addPath(path.cgPath); ctx.fillPath()
+                ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.35 + 0.35 * gloss).cgColor)
+                ctx.setLineWidth(1.0 + flashStr * 0.5)
+                ctx.addPath(path.cgPath); ctx.strokePath()
+                textColor = .white
+
+            case .neonOutline:
+                ctx.setFillColor((flashStr > 0.3 ? col.withAlphaComponent(0.45 + flashStr * 0.4) : UIColor.fromHex(0x060711, alpha: 0.55 + glassOp * 0.32)).cgColor)
+                ctx.addPath(path.cgPath); ctx.fillPath()
+                ctx.setStrokeColor(col.withAlphaComponent(0.42 + flashStr * 0.4).cgColor)
+                ctx.setLineWidth(3.6)
+                ctx.addPath(path.cgPath); ctx.strokePath()
+                ctx.setStrokeColor(col.withAlphaComponent(0.98).cgColor)
+                ctx.setLineWidth(1.4)
+                ctx.addPath(path.cgPath); ctx.strokePath()
+                textColor = flashStr > 0.3 ? .white : RainbowColorEngine.lerp(col, .white, t: 0.45)
+            }
         }
 
         // Draw crisp label
@@ -618,5 +799,6 @@ final class RainbowKeyboardCanvasView: UIView {
         ]
         let sz = (k.label as NSString).size(withAttributes: attrs)
         (k.label as NSString).draw(at: CGPoint(x: k.rect.midX - sz.width / 2, y: k.rect.midY - sz.height / 2), withAttributes: attrs)
+        ctx.restoreGState()
     }
 }
