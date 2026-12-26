@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.5.0",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.0/JawaharKeyboard-v1.5.0-release.apk",
-  "sha256": "293efd971f3b44869cc5dad138edd09a4b422bd8dd8e7fa6543d62d7d6db122",
-  "notes": "v1.5.0: True Dual-Floating Split Keyboard in landscape (Android) — full background transparency (no black gap) via onComputeInsets TOUCHABLE_INSETS_REGION touch pass-through, separate Left Q(1)-T(5) & Right Y(6)-P(0) floating panels synced on one InputConnection/Shift/?123 state, and Adjust Layout Mode (cyan border, 4-way Move, Sync/Free-Resize, Reset, Done ✓, 4 L-shaped corners + 4 edge handles) saved independently in SharedPreferences."
+  "versionCode": 9,
+  "versionName": "1.5.1",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.1/JawaharKeyboard-v1.5.1-release.apk",
+  "sha256": "6f01e1859a7f1b9434f419148026dd70ee0d32999f54e669ded606da7ada8cd9",
+  "notes": "v1.5.1: Reference-matched Dual-Floating Split Keyboard — integrated top Adjust Toolbar (Move, Free/Sync Resize, Reset, Done) stacked cleanly above suggestion bar, bold rounded cyan corner & edge handles, independent small/big panel sizing (148dp–62%), and adjustable Left/Right Spacebar widths (default 56% left / 68% right)."
 }

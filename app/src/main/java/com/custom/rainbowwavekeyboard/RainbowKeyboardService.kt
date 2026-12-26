@@ -519,6 +519,18 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 onToggleLanguage(vals[(vals.indexOf(settings.language) + 1) % vals.size])
                 rebuildFloatingMenuStrip()
             },
+            "L␣${settings.leftSplitSpacePct}%" to {
+                val next = if (settings.leftSplitSpacePct >= 70) 40 else settings.leftSplitSpacePct + 8
+                settings = settings.copy(leftSplitSpacePct = next.coerceIn(35, 72))
+                persistAndApplySettings()
+                rebuildFloatingMenuStrip()
+            },
+            "R␣${settings.rightSplitSpacePct}%" to {
+                val next = if (settings.rightSplitSpacePct >= 76) 44 else settings.rightSplitSpacePct + 8
+                settings = settings.copy(rightSplitSpacePct = next.coerceIn(40, 78))
+                persistAndApplySettings()
+                rebuildFloatingMenuStrip()
+            },
             "⚙" to { row.visibility = View.GONE; switchPanel(ActivePanel.QUICK_SETTINGS) },
             "Full" to {
                 row.visibility = View.GONE

@@ -867,6 +867,12 @@ private fun FeaturesTab(
         ChipStrip(SplitMode.values().map { it.label to it }, settings.splitMode) {
             onUpdate(settings.copy(splitMode = it))
         }
+        LabeledSlider("Left Spacebar Size", "${settings.leftSplitSpacePct}%", settings.leftSplitSpacePct.toFloat(), 35f..72f) {
+            onUpdate(settings.copy(leftSplitSpacePct = it.roundToInt()))
+        }
+        LabeledSlider("Right Spacebar Size", "${settings.rightSplitSpacePct}%", settings.rightSplitSpacePct.toFloat(), 40f..78f) {
+            onUpdate(settings.copy(rightSplitSpacePct = it.roundToInt()))
+        }
         Text("One-Handed Mode", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
         ChipStrip(OneHandedMode.values().map { it.label to it }, settings.oneHandedMode) {
             onUpdate(settings.copy(oneHandedMode = it))

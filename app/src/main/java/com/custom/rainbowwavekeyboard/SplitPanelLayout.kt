@@ -52,10 +52,10 @@ data class FloatingLayoutState(
 
 /** Pure-Kotlin geometry, clamping, 8-handle resize & persistence math (covered by JVM unit tests). */
 object FloatingPanelMath {
-    const val MIN_WIDTH_DP = 172f
-    const val MAX_WIDTH_FRAC = 0.56f
-    const val MIN_HEIGHT_DP = 152f
-    const val MAX_HEIGHT_FRAC = 0.86f
+    const val MIN_WIDTH_DP = 148f
+    const val MAX_WIDTH_FRAC = 0.62f
+    const val MIN_HEIGHT_DP = 140f
+    const val MAX_HEIGHT_FRAC = 0.88f
 
     fun defaultRects(screenW: Float, screenH: Float, density: Float): FloatingLayoutState {
         val safeW = screenW.coerceAtLeast(320f * density)
@@ -224,30 +224,20 @@ class AdjustOverlayView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f * d
-        color = 0xFF00E5FF.toInt()
+        strokeWidth = 1.6f * d
+        color = 0xFF1EC2FF.toInt()
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6.0f * d
-        color = 0x5500E5FF
-    }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 4.2f * d
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = Color.WHITE
+        strokeWidth = 4.6f * d
+        color = 0x441EC2FF
     }
     private val cyanHandlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6.2f * d
+        strokeWidth = 5.0f * d
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = 0xFF00E5FF.toInt()
-    }
-    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x2400B8D4
+        color = 0xFF28BFFF.toInt()
     }
     private val path = Path()
     private val rect = RectF()
@@ -264,14 +254,13 @@ class AdjustOverlayView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 10f || h <= 10f) return
-        val inset = 3f * d
-        val r = 14f * d
+        val inset = 2.8f * d
+        val r = 13f * d
         rect.set(inset, inset, w - inset, h - inset)
-        canvas.drawRoundRect(rect, r, r, scrimPaint)
         canvas.drawRoundRect(rect, r, r, glowPaint)
         canvas.drawRoundRect(rect, r, r, borderPaint)
 
-        // 4 bold L-shaped corner handles
+        // 4 bold rounded cyan L-shaped corner handles (exact match to reference!)
         val len = 18f * d
         fun drawCorner(cx: Float, cy: Float, sx: Float, sy: Float) {
             path.reset()
@@ -279,23 +268,18 @@ class AdjustOverlayView(context: Context) : View(context) {
             path.lineTo(cx, cy)
             path.lineTo(cx, cy + sy * len)
             canvas.drawPath(path, cyanHandlePaint)
-            canvas.drawPath(path, handlePaint)
         }
         drawCorner(rect.left, rect.top, 1f, 1f)
         drawCorner(rect.right, rect.top, -1f, 1f)
         drawCorner(rect.left, rect.bottom, 1f, -1f)
         drawCorner(rect.right, rect.bottom, -1f, -1f)
 
-        // 4 edge pill handles (top, bottom, left, right)
+        // 4 bold cyan pill edge handles (top, bottom, left, right)
         val eh = 13f * d
-        fun drawEdge(x1: Float, y1: Float, x2: Float, y2: Float) {
-            canvas.drawLine(x1, y1, x2, y2, cyanHandlePaint)
-            canvas.drawLine(x1, y1, x2, y2, handlePaint)
-        }
-        drawEdge(w / 2f - eh, rect.top, w / 2f + eh, rect.top)
-        drawEdge(w / 2f - eh, rect.bottom, w / 2f + eh, rect.bottom)
-        drawEdge(rect.left, h / 2f - eh, rect.left, h / 2f + eh)
-        drawEdge(rect.right, h / 2f - eh, rect.right, h / 2f + eh)
+        canvas.drawLine(w / 2f - eh, rect.top, w / 2f + eh, rect.top, cyanHandlePaint)
+        canvas.drawLine(w / 2f - eh, rect.bottom, w / 2f + eh, rect.bottom, cyanHandlePaint)
+        canvas.drawLine(rect.left, h / 2f - eh, rect.left, h / 2f + eh, cyanHandlePaint)
+        canvas.drawLine(rect.right, h / 2f - eh, rect.right, h / 2f + eh, cyanHandlePaint)
     }
 
     private fun hitHandle(x: Float, y: Float): ResizeHandle {
@@ -477,45 +461,27 @@ class FloatingPanelFrame(
         }
 
         menuBtn?.let { headerBar.addView(it) }
-        if (side == FloatingSide.LEFT) {
-            headerBar.addView(suggestionChip)
-            headerBar.addView(dragHandle)
-        } else {
-            headerBar.addView(suggestionChip)
-            headerBar.addView(dragHandle)
-        }
+        headerBar.addView(suggestionChip)
+        headerBar.addView(dragHandle)
 
-        body.addView(headerBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (34 * d).toInt()))
-        body.addView(keysView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(body, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        overlayView = AdjustOverlayView(context).apply {
-            visibility = View.GONE
-            onGestureStart = { h, _, _ -> onPanelGestureStart?.invoke(side, h) }
-            onGestureMove = { dx, dy -> onPanelGestureMove?.invoke(side, dx, dy) }
-            onGestureEnd = { onPanelGestureEnd?.invoke() }
-        }
-        addView(overlayView, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        // Compact Top Adjust Toolbar (Move, Sync/Free-Resize, Reset, Done ✓)
+        // Full-width integrated Adjust Toolbar stacked CLEANLY above headerBar (exact match to reference!)
         adjustToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            setPadding((6 * d).toInt(), (3 * d).toInt(), (6 * d).toInt(), (3 * d).toInt())
+            setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), (3 * d).toInt())
             background = GradientDrawable().apply {
-                cornerRadius = 14f * d
-                setColor(0xEE071326.toInt())
-                setStroke((1.4f * d).toInt().coerceAtLeast(1), 0xFF00E5FF.toInt())
+                cornerRadii = floatArrayOf(13f * d, 13f * d, 13f * d, 13f * d, 0f, 0f, 0f, 0f)
+                setColor(0xD80A182E.toInt())
             }
         }
 
         val moveChip = TextView(context).apply {
             text = "✥"
-            textSize = 14f
+            textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(0xFF00E5FF.toInt())
-            layoutParams = LinearLayout.LayoutParams((32 * d).toInt(), (28 * d).toInt()).apply { marginEnd = (4 * d).toInt() }
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, (30 * d).toInt(), 1f)
         }
         var mvX = 0f
         var mvY = 0f
@@ -539,31 +505,28 @@ class FloatingPanelFrame(
         }
 
         syncBtn = TextView(context).apply {
-            text = "⚏"
-            textSize = 13.5f
+            text = "⤢"
+            textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = 9f * d; setColor(0x33FFFFFF) }
-            layoutParams = LinearLayout.LayoutParams((32 * d).toInt(), (28 * d).toInt()).apply { marginEnd = (4 * d).toInt() }
+            layoutParams = LinearLayout.LayoutParams(0, (30 * d).toInt(), 1f)
             setOnClickListener { onToggleSync?.invoke() }
         }
         val resetBtn = TextView(context).apply {
             text = "↺"
-            textSize = 14f
+            textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = 9f * d; setColor(0x33FFFFFF) }
-            layoutParams = LinearLayout.LayoutParams((32 * d).toInt(), (28 * d).toInt()).apply { marginEnd = (4 * d).toInt() }
+            layoutParams = LinearLayout.LayoutParams(0, (30 * d).toInt(), 1f)
             setOnClickListener { onResetLayout?.invoke() }
         }
         val doneBtn = TextView(context).apply {
             text = "✓"
-            textSize = 15f
+            textSize = 18f
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.BLACK)
-            background = GradientDrawable().apply { cornerRadius = 9f * d; setColor(0xFF00E5FF.toInt()) }
-            layoutParams = LinearLayout.LayoutParams((34 * d).toInt(), (28 * d).toInt())
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, (30 * d).toInt(), 1f)
             setOnClickListener { onDoneAdjust?.invoke() }
         }
 
@@ -571,21 +534,33 @@ class FloatingPanelFrame(
         adjustToolbar.addView(syncBtn)
         adjustToolbar.addView(resetBtn)
         adjustToolbar.addView(doneBtn)
-        addView(adjustToolbar, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (34 * d).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = (2 * d).toInt()
-        })
+
+        body.addView(adjustToolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (34 * d).toInt()))
+        body.addView(headerBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (34 * d).toInt()))
+        body.addView(keysView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(body, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        overlayView = AdjustOverlayView(context).apply {
+            visibility = View.GONE
+            onGestureStart = { h, _, _ -> onPanelGestureStart?.invoke(side, h) }
+            onGestureMove = { dx, dy -> onPanelGestureMove?.invoke(side, dx, dy) }
+            onGestureEnd = { onPanelGestureEnd?.invoke() }
+        }
+        addView(overlayView, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Keep adjustToolbar on top of overlayView so Move/Sync/Reset/Done buttons stay clickable!
+        adjustToolbar.bringToFront()
     }
 
     fun setAdjustMode(enabled: Boolean, syncSize: Boolean) {
         adjustMode = enabled
         overlayView.visibility = if (enabled) View.VISIBLE else View.GONE
         adjustToolbar.visibility = if (enabled) View.VISIBLE else View.GONE
-        headerBar.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
-        syncBtn.background = GradientDrawable().apply {
-            cornerRadius = 9f * d
-            setColor(if (syncSize) 0xAA00E5FF.toInt() else 0x33FFFFFF)
-        }
-        syncBtn.setTextColor(if (syncSize) Color.BLACK else Color.WHITE)
+        headerBar.visibility = View.VISIBLE
+        syncBtn.setTextColor(if (syncSize) 0xFF1EC2FF.toInt() else Color.WHITE)
+        syncBtn.text = if (syncSize) "⚏" else "⤢"
+        // Raise Adjust toolbar inside overlay hit-testing so toolbar buttons always respond first.
+        overlayView.setPadding(0, if (enabled) (34 * d).toInt() else 0, 0, 0)
+        if (enabled) adjustToolbar.bringToFront()
     }
 
     fun styleForPreset(preset: GlassPreset) {
@@ -593,34 +568,44 @@ class FloatingPanelFrame(
         val isLiquid = preset == GlassPreset.LIQUID_GLASS
         val isGlossy = preset == GlassPreset.GLOSSY_CRYSTAL
         val pillFill = when {
-            isLiquid -> 0x78E8F4FF
-            light -> 0xC4F5F7FA.toInt()
-            isGlossy -> 0x991C4280.toInt()
-            else -> 0x55121B33
+            isLiquid -> if (side == FloatingSide.LEFT) 0xB8B8A4FF.toInt() else 0x78E8F4FF
+            light -> if (side == FloatingSide.LEFT) 0xD8607899.toInt() else 0xC4F5F7FA.toInt()
+            isGlossy -> if (side == FloatingSide.LEFT) 0xEE0F7DD6.toInt() else 0xCC0D2347.toInt()
+            else -> if (side == FloatingSide.LEFT) 0xBB1976D2.toInt() else 0x88121B33.toInt()
         }
-        val pillStroke = if (isLiquid) 0xDDFFFFFF.toInt() else 0x66FFFFFF
-        val fg = if (light) 0xFF1E3D63.toInt() else Color.WHITE
+        val pillStroke = if (isLiquid) 0xDDFFFFFF.toInt() else if (isGlossy && side == FloatingSide.LEFT) 0xAA68CFFF.toInt() else 0x55FFFFFF
+        val fg = when {
+            light && !isLiquid && side == FloatingSide.LEFT -> Color.WHITE
+            light -> 0xFF1E3D63.toInt()
+            else -> Color.WHITE
+        }
 
         menuBtn?.apply {
-            setTextColor(fg)
-            background = GradientDrawable().apply { cornerRadius = 10f * d; setColor(pillFill); setStroke((0.8f * d).toInt().coerceAtLeast(1), pillStroke) }
+            setTextColor(if (light) 0xFF1E3D63.toInt() else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = 14f * d
+                setColor(if (isLiquid) 0x78E8F4FF else if (light) 0xC4F5F7FA.toInt() else 0xB80E2142.toInt())
+                setStroke((0.9f * d).toInt().coerceAtLeast(1), pillStroke)
+            }
         }
         dragHandle.apply {
-            setTextColor(fg)
-            background = GradientDrawable().apply { cornerRadius = 10f * d; setColor(if (light) 0x88CBE8FF.toInt() else 0x5500B8D4); setStroke((0.8f * d).toInt().coerceAtLeast(1), pillStroke) }
+            setTextColor(if (light) 0xFF1E3D63.toInt() else 0xAAFFFFFF.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 9f * d
+                setColor(if (isLiquid) 0x55D8EAFF else 0x33142C54)
+            }
         }
         suggestionChip.apply {
             setTextColor(fg)
-            background = GradientDrawable().apply { cornerRadius = 10f * d; setColor(pillFill); setStroke((0.8f * d).toInt().coerceAtLeast(1), pillStroke) }
+            background = GradientDrawable().apply { cornerRadius = 14f * d; setColor(pillFill); setStroke((0.9f * d).toInt().coerceAtLeast(1), pillStroke) }
         }
         headerBar.background = GradientDrawable().apply {
-            cornerRadii = floatArrayOf(14f * d, 14f * d, 14f * d, 14f * d, 0f, 0f, 0f, 0f)
             setColor(
                 when {
                     isLiquid -> 0x44CBE6FF
                     light -> 0x88EAEFF5.toInt()
-                    isGlossy -> 0x70102A57
-                    else -> 0x400E1528
+                    isGlossy -> 0xB80D1B33.toInt()
+                    else -> 0x880E1528.toInt()
                 }
             )
         }

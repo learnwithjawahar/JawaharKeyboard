@@ -134,6 +134,8 @@ class RainbowKeysView(
             val layoutChanged = prev.showNumberRow != value.showNumberRow ||
                 prev.oneHandedMode != value.oneHandedMode ||
                 prev.splitMode != value.splitMode ||
+                prev.leftSplitSpacePct != value.leftSplitSpacePct ||
+                prev.rightSplitSpacePct != value.rightSplitSpacePct ||
                 prev.language != value.language ||
                 prev.englishDialect != value.englishDialect
             if (layoutChanged && width > 0 && height > 0) buildKeys()
@@ -743,15 +745,19 @@ class RainbowKeysView(
             if (side == FloatingSide.LEFT) listOf(Triple("ABC", "PAGE:ALPHA", 1.3f), Triple("Space", "SPACE", 2.0f))
             else listOf(Triple("0", "TXT:0", 1.2f), Triple(enterLabel, "ENTER", 1.8f))
         } else if (side == FloatingSide.LEFT) {
+            val sp = (settings.leftSplitSpacePct / 100f).coerceIn(0.35f, 0.72f)
+            val rest = (1f - sp).coerceAtLeast(0.28f)
             listOf(
-                Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", 1.25f),
-                Triple(",", "TXT:,", 0.90f),
-                Triple("Space", "SPACE", 2.35f)
+                Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", rest * 0.56f),
+                Triple(",", "TXT:,", rest * 0.44f),
+                Triple("Space", "SPACE", sp)
             )
         } else {
+            val sp = (settings.rightSplitSpacePct / 100f).coerceIn(0.40f, 0.78f)
+            val rest = (1f - sp).coerceAtLeast(0.22f)
             listOf(
-                Triple(if (settings.language == KeyboardLang.HINGLISH) "EN→हि" else "Space", "SPACE", 2.50f),
-                Triple(enterLabel, "ENTER", 1.50f)
+                Triple(if (settings.language == KeyboardLang.HINGLISH) "EN→हि" else "Space", "SPACE", sp),
+                Triple(enterLabel, "ENTER", rest)
             )
         }
         val bUnits = bottomSpecs.sumOf { it.third.toDouble() }.toFloat()

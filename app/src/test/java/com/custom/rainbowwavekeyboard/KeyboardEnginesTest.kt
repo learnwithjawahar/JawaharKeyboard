@@ -321,6 +321,12 @@ class KeyboardEnginesTest {
         assertEquals("5", FloatingPanelMath.digitHintMap["t"])
         assertEquals("6", FloatingPanelMath.digitHintMap["y"])
         assertEquals("0", FloatingPanelMath.digitHintMap["p"])
+
+        // Default Spacebar ratio makes Right Spacebar larger than Left Spacebar & both configurable!
+        val defaults = KeyboardSettings()
+        assertTrue(defaults.rightSplitSpacePct > defaults.leftSplitSpacePct)
+        assertEquals(56, defaults.leftSplitSpacePct)
+        assertEquals(68, defaults.rightSplitSpacePct)
     }
 
     @Test

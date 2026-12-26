@@ -238,6 +238,8 @@ data class KeyboardSettings(
     val soundEnabled: Boolean = false,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val splitMode: SplitMode = SplitMode.AUTO_LANDSCAPE,
+    val leftSplitSpacePct: Int = 56,
+    val rightSplitSpacePct: Int = 68,
     val language: KeyboardLang = KeyboardLang.ENGLISH,
     val englishDialect: EnglishDialect = EnglishDialect.US,
     val fontStyle: FontStyle = FontStyle.NORMAL,
@@ -297,6 +299,8 @@ object KeyboardConfigStore {
     private const val K_SOUND = "sound"
     private const val K_ONE_HAND = "one_hand"
     private const val K_SPLIT_MODE = "split_mode"
+    private const val K_SPLIT_L_SPACE = "split_left_space_pct"
+    private const val K_SPLIT_R_SPACE = "split_right_space_pct"
     private const val K_LANG = "lang"
     private const val K_DIALECT = "dialect"
     private const val K_FONT = "font_style"
@@ -367,6 +371,8 @@ object KeyboardConfigStore {
             soundEnabled = p.getBoolean(K_SOUND, false),
             oneHandedMode = readEnum(K_ONE_HAND, OneHandedMode.OFF, OneHandedMode.values()),
             splitMode = readEnum(K_SPLIT_MODE, SplitMode.AUTO_LANDSCAPE, SplitMode.values()),
+            leftSplitSpacePct = p.getInt(K_SPLIT_L_SPACE, 56).coerceIn(35, 72),
+            rightSplitSpacePct = p.getInt(K_SPLIT_R_SPACE, 68).coerceIn(40, 78),
             language = readEnum(K_LANG, KeyboardLang.ENGLISH, KeyboardLang.values()),
             englishDialect = readEnum(K_DIALECT, EnglishDialect.US, EnglishDialect.values()),
             fontStyle = readEnum(K_FONT, FontStyle.NORMAL, FontStyle.values()),
@@ -416,6 +422,8 @@ object KeyboardConfigStore {
             .putBoolean(K_SOUND, s.soundEnabled)
             .putString(K_ONE_HAND, s.oneHandedMode.name)
             .putString(K_SPLIT_MODE, s.splitMode.name)
+            .putInt(K_SPLIT_L_SPACE, s.leftSplitSpacePct)
+            .putInt(K_SPLIT_R_SPACE, s.rightSplitSpacePct)
             .putString(K_LANG, s.language.name)
             .putString(K_DIALECT, s.englishDialect.name)
             .putString(K_FONT, s.fontStyle.name)
