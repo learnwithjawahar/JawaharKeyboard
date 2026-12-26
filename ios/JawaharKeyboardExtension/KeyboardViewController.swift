@@ -134,12 +134,13 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             quickStack.bottomAnchor.constraint(equalTo: quickDrawer.bottomAnchor, constant: -10),
             quickStack.widthAnchor.constraint(equalTo: quickDrawer.widthAnchor, constant: -20),
 
-            footerLabel.topAnchor.constraint(equalTo: canvas.bottomAnchor, constant: 2),
+            footerLabel.topAnchor.constraint(equalTo: canvas.bottomAnchor),
             footerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footerLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            footerLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
-            footerLabel.heightAnchor.constraint(equalToConstant: 20)
+            footerLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            footerLabel.heightAnchor.constraint(equalToConstant: 0)
         ])
+        footerLabel.isHidden = true
 
         refreshBar()
         applyAutoShiftIfNeeded()
@@ -297,6 +298,34 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             splitRow.addArrangedSubview(b)
         }
         quickStack.addArrangedSubview(splitRow)
+        addSlider("Left Spacebar (\(settings.leftSplitSpacePct)%)", value: Float(settings.leftSplitSpacePct), minVal: 35, maxVal: 72) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.leftSplitSpacePct = Int(v); self.saveAndApplySettings(n)
+        }
+        addSlider("Right Spacebar (\(settings.rightSplitSpacePct)%)", value: Float(settings.rightSplitSpacePct), minVal: 40, maxVal: 78) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.rightSplitSpacePct = Int(v); self.saveAndApplySettings(n)
+        }
+        addSlider("Split Center Gap (\(settings.splitGapPct)%)", value: Float(settings.splitGapPct), minVal: 10, maxVal: 46) { [weak self] v in
+            guard let self = self else { return }
+            var n = self.settings; n.splitGapPct = Int(v); self.saveAndApplySettings(n)
+        }
+        let resetSplitBtn = UIButton(type: .system)
+        resetSplitBtn.setTitle("↻ Reset Split Layout", for: .normal)
+        resetSplitBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        resetSplitBtn.setTitleColor(.white, for: .normal)
+        resetSplitBtn.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        resetSplitBtn.layer.cornerRadius = 10
+        resetSplitBtn.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        resetSplitBtn.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            var n = self.settings
+            n.leftSplitSpacePct = 56; n.rightSplitSpacePct = 68; n.splitGapPct = 28
+            n.splitLeftWidthPct = 36; n.splitRightWidthPct = 36; n.splitOffsetY = 0
+            self.saveAndApplySettings(n)
+            self.rebuildQuickSettings()
+        }, for: .touchUpInside)
+        quickStack.addArrangedSubview(resetSplitBtn)
         if settings.animationsEnabled {
             addToggle("Tap Wave / Ripple", isOn: settings.animWaveRipple) { [weak self] v in
                 guard let self = self else { return }

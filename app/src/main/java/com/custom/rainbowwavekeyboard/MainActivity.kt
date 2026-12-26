@@ -204,7 +204,7 @@ private fun StudioScreen() {
                         style = TextStyle(brush = paletteBrush)
                     )
                     Text(
-                        text = "Richa Infotech • Rainbow Wave & Splash",
+                        text = "Richa Infotech • Made by Jawahar with ❤",
                         fontSize = 11.sp,
                         color = Color(0xFFB4BCD6)
                     )
@@ -287,37 +287,45 @@ private fun StudioScreen() {
                 }
             }
 
-            // Live Keyboard Preview Card over a luminous backdrop so Liquid Glass + Blur reads unmistakably!
+            // Live Keyboard Preview Card — completely transparent/blank in center when Split Mode is active!
+            val isPreviewSplit = settings.splitMode == SplitMode.ON ||
+                (settings.splitMode == SplitMode.AUTO_LANDSCAPE &&
+                    ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.linearGradient(
-                            if (settings.splitMode == SplitMode.ON) {
-                                listOf(Color(0xFF090C18), Color(0xFF0C1022))
-                            } else when (settings.glassPreset) {
-                                GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE6FF), Color(0xFFE8D8FF), Color(0xFFFFE2F4))
-                                GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFE8EDF3), Color(0xFFD5DCE6), Color(0xFFC4CFDE))
-                                GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF0E2958), Color(0xFF1D4E94), Color(0xFF091B3A))
-                                GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
-                                GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF121528), Color(0xFF121528))
-                                GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFF3E63A6), Color(0xFF7B4CA8), Color(0xFF1F7FA3))
-                            }
-                        )
-                    )
-                    .border(
-                        if (settings.glassPreset == GlassPreset.LIQUID_GLASS) 2.dp else 1.2.dp,
-                        if (settings.glassPreset == GlassPreset.FROSTED_BLUR) Color(0x88FFFFFF) else Color(0xCCFFFFFF),
-                        RoundedCornerShape(18.dp)
+                    .then(
+                        if (isPreviewSplit) {
+                            Modifier.background(Color.Transparent)
+                        } else {
+                            Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        when (settings.glassPreset) {
+                                            GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE6FF), Color(0xFFE8D8FF), Color(0xFFFFE2F4))
+                                            GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFE8EDF3), Color(0xFFD5DCE6), Color(0xFFC4CFDE))
+                                            GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF0E2958), Color(0xFF1D4E94), Color(0xFF091B3A))
+                                            GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
+                                            GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF121528), Color(0xFF121528))
+                                            GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFF3E63A6), Color(0xFF7B4CA8), Color(0xFF1F7FA3))
+                                        }
+                                    )
+                                )
+                                .border(
+                                    if (settings.glassPreset == GlassPreset.LIQUID_GLASS) 2.dp else 1.2.dp,
+                                    if (settings.glassPreset == GlassPreset.FROSTED_BLUR) Color(0x88FFFFFF) else Color(0xCCFFFFFF),
+                                    RoundedCornerShape(18.dp)
+                                )
+                        }
                     )
             ) {
-                val previewLight = settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR
+                val previewLight = !isPreviewSplit && (settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -403,21 +411,6 @@ private fun StudioScreen() {
                         }
                     }
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF060714))
-                        .padding(vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Made by Jawahar with ❤",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        style = TextStyle(brush = paletteBrush)
-                    )
-                }
             }
 
             Spacer(Modifier.height(8.dp))

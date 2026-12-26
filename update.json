@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.5.1",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.1/JawaharKeyboard-v1.5.1-release.apk",
-  "sha256": "6f01e1859a7f1b9434f419148026dd70ee0d32999f54e669ded606da7ada8cd9",
-  "notes": "v1.5.1: Reference-matched Dual-Floating Split Keyboard — integrated top Adjust Toolbar (Move, Free/Sync Resize, Reset, Done) stacked cleanly above suggestion bar, bold rounded cyan corner & edge handles, independent small/big panel sizing (148dp–62%), and adjustable Left/Right Spacebar widths (default 56% left / 68% right)."
+  "versionCode": 10,
+  "versionName": "1.5.2",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.2/JawaharKeyboard-v1.5.2-release.apk",
+  "sha256": "3e3ba7ce3aae213e1a0ff2cc19e5c3d1560d1c9c140eb762a8c48f54c766cb41",
+  "notes": "v1.5.2: True blank center gap in landscape split preview (Android & iOS), removed wasted bottom branding bar (credit moved to app header), enabled explicit multi-panel touch splitting for two-thumb simultaneous typing, added onWindowShown floating refresh, touch-through unit test, and mirrored Split Spacebar/Gap/Reset controls to iOS."
 }

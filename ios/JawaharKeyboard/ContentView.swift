@@ -76,7 +76,7 @@ struct ContentView: View {
                         Text("Jawahar Keyboard")
                             .font(.system(size: 20, weight: .heavy))
                             .foregroundStyle(paletteGradient)
-                        Text("Richa Infotech • iPhone Edition")
+                        Text("Richa Infotech • Made by Jawahar with ❤")
                             .font(.system(size: 11))
                             .foregroundColor(Color(white: 0.72))
                     }
@@ -115,30 +115,27 @@ struct ContentView: View {
                         triggerSplash: $splashCounter
                     )
                     .frame(height: 210)
-
-                    Text("Made by Jawahar with ❤")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(paletteGradient)
-                        .padding(.vertical, 5)
                 }
                 .background(
-                    LinearGradient(
-                        colors: settings.glassPreset == .liquidGlass
-                            ? [Color(red: 0.80, green: 0.90, blue: 1.0), Color(red: 0.91, green: 0.85, blue: 1.0), Color(red: 1.0, green: 0.89, blue: 0.96)]
-                            : (settings.glassPreset == .frostedBlur
-                                ? [Color(red: 0.91, green: 0.93, blue: 0.95), Color(red: 0.77, green: 0.81, blue: 0.87)]
-                                : (settings.glassPreset == .glossyCrystal
-                                    ? [Color(red: 0.05, green: 0.16, blue: 0.35), Color(red: 0.11, green: 0.31, blue: 0.58), Color(red: 0.04, green: 0.11, blue: 0.23)]
-                                    : (settings.glassPreset == .midnightDarkGlass
-                                        ? [Color(red: 0.08, green: 0.11, blue: 0.18), Color(red: 0.16, green: 0.21, blue: 0.34)]
-                                        : (settings.glassPreset == .cleanMinimal
-                                            ? [Color(red: 0.07, green: 0.08, blue: 0.15), Color(red: 0.07, green: 0.08, blue: 0.15)]
-                                            : [Color(red: 0.24, green: 0.39, blue: 0.65), Color(red: 0.48, green: 0.30, blue: 0.66), Color(red: 0.12, green: 0.50, blue: 0.64)])))),
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
+                    settings.splitMode == .on
+                        ? AnyShapeStyle(Color.clear)
+                        : AnyShapeStyle(LinearGradient(
+                            colors: settings.glassPreset == .liquidGlass
+                                ? [Color(red: 0.80, green: 0.90, blue: 1.0), Color(red: 0.91, green: 0.85, blue: 1.0), Color(red: 1.0, green: 0.89, blue: 0.96)]
+                                : (settings.glassPreset == .frostedBlur
+                                    ? [Color(red: 0.91, green: 0.93, blue: 0.95), Color(red: 0.77, green: 0.81, blue: 0.87)]
+                                    : (settings.glassPreset == .glossyCrystal
+                                        ? [Color(red: 0.05, green: 0.16, blue: 0.35), Color(red: 0.11, green: 0.31, blue: 0.58), Color(red: 0.04, green: 0.11, blue: 0.23)]
+                                        : (settings.glassPreset == .midnightDarkGlass
+                                            ? [Color(red: 0.08, green: 0.11, blue: 0.18), Color(red: 0.16, green: 0.21, blue: 0.34)]
+                                            : (settings.glassPreset == .cleanMinimal
+                                                ? [Color(red: 0.07, green: 0.08, blue: 0.15), Color(red: 0.07, green: 0.08, blue: 0.15)]
+                                                : [Color(red: 0.24, green: 0.39, blue: 0.65), Color(red: 0.48, green: 0.30, blue: 0.66), Color(red: 0.12, green: 0.50, blue: 0.64)])))),
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ))
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.65), lineWidth: 1.2))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(settings.splitMode == .on ? Color.clear : Color.white.opacity(0.65), lineWidth: 1.2))
                 .padding(.horizontal, 12)
 
                 // Unmissable Visual Theme Selector Gallery right on Home Screen (Top Section)
@@ -336,6 +333,18 @@ struct ContentView: View {
                 ForEach(SplitMode.allCases, id: \.self) { sm in
                     chip(sm.label, active: settings.splitMode == sm) { var n = settings; n.splitMode = sm; update(n) }
                 }
+            }
+            VStack(alignment: .leading) {
+                Text("Left Spacebar: \(settings.leftSplitSpacePct)%").font(.caption).foregroundColor(.white)
+                Slider(value: Binding(get: { Double(settings.leftSplitSpacePct) }, set: { var n = settings; n.leftSplitSpacePct = Int($0); update(n) }), in: 35...72, step: 1)
+            }
+            VStack(alignment: .leading) {
+                Text("Right Spacebar: \(settings.rightSplitSpacePct)%").font(.caption).foregroundColor(.white)
+                Slider(value: Binding(get: { Double(settings.rightSplitSpacePct) }, set: { var n = settings; n.rightSplitSpacePct = Int($0); update(n) }), in: 40...78, step: 1)
+            }
+            VStack(alignment: .leading) {
+                Text("Split Center Gap: \(settings.splitGapPct)%").font(.caption).foregroundColor(.white)
+                Slider(value: Binding(get: { Double(settings.splitGapPct) }, set: { var n = settings; n.splitGapPct = Int($0); update(n) }), in: 10...46, step: 1)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {

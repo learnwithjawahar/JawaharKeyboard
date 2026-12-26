@@ -327,6 +327,18 @@ class KeyboardEnginesTest {
         assertTrue(defaults.rightSplitSpacePct > defaults.leftSplitSpacePct)
         assertEquals(56, defaults.leftSplitSpacePct)
         assertEquals(68, defaults.rightSplitSpacePct)
+
+        // Touch-through verification: center gap is EXCLUDED from touchable region, panels are INCLUDED.
+        val midX = (def.left.x + def.left.width + def.right.x) / 2f
+        val midY = def.left.y + def.left.height / 2f
+        assertTrue(!FloatingPanelMath.isPointInTouchable(midX, midY, def.left, def.right))
+        assertTrue(FloatingPanelMath.isPointInTouchable(def.left.x + 20f, midY, def.left, def.right))
+        assertTrue(FloatingPanelMath.isPointInTouchable(def.right.x + 20f, midY, def.left, def.right))
+        assertTrue(!FloatingPanelMath.isPointInTouchable(midX, 10f, def.left, def.right))
+
+        // Reset restores exact symmetrical placement regardless of prior independent resize.
+        val reset = FloatingPanelMath.defaultRects(sw, sh, d)
+        assertEquals(def, reset)
     }
 
     @Test

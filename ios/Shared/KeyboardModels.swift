@@ -312,6 +312,13 @@ struct KeyboardSettings: Codable, Equatable {
     var language: KeyboardLang = .english
     var englishDialect: EnglishDialect = .us
     var splitMode: SplitMode = .autoLandscape
+    var leftSplitSpacePct: Int = 56
+    var rightSplitSpacePct: Int = 68
+    var splitGapPct: Int = 28
+    var splitLeftWidthPct: Int = 36
+    var splitRightWidthPct: Int = 36
+    var splitOffsetY: Int = 0
+    var splitSyncSize: Bool = false
     var fontStyle: FontStyle = .normal
     // Liquid Glass & Frosted Blur controls (default active on fresh install & upgrade)
     var glassPreset: GlassPreset = .liquidGlass

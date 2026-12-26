@@ -147,6 +147,13 @@ object FloatingPanelMath {
         return clamp(FloatingPanelRect(l, t, w, h), screenW, screenH, density)
     }
 
+    /** True only inside Left or Right floating panel rects — center gap returns false for pass-through! */
+    fun isPointInTouchable(x: Float, y: Float, left: FloatingPanelRect, right: FloatingPanelRect): Boolean {
+        val inLeft = x >= left.x && x <= left.x + left.width && y >= left.y && y <= left.y + left.height
+        val inRight = x >= right.x && x <= right.x + right.width && y >= right.y && y <= right.y + right.height
+        return inLeft || inRight
+    }
+
     /** Dual-panel QWERTY split rows matching exact requested keys with corner digit hints. */
     val leftAlphaRows: List<List<String>> = listOf(
         listOf("q", "w", "e", "r", "t"),

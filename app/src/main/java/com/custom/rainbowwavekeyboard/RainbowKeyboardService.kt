@@ -221,27 +221,21 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         stack.addView(thPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(qsPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Branding footer — translucent so behind-keyboard frosted blur spans edge-to-edge!
+        // Bottom system-gesture spacer only (extra branding bar removed to maximize key height;
+        // credit now lives cleanly in the app header: "Richa Infotech • Made by Jawahar with ❤").
         val footer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (28 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)
             setBackgroundColor(Color.TRANSPARENT)
         }
         val brandTv = TextView(this).apply {
             text = "Made by Jawahar with ❤"
-            textSize = 11.2f
-            gravity = Gravity.CENTER
-            letterSpacing = 0.04f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (10 * d).toInt())
+            visibility = View.GONE
         }
-        footer.addView(brandTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        footer.addView(brandTv, FrameLayout.LayoutParams(0, 0))
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout())
-            val minImeFooterPx = if (nav.bottom in 1 until (49f * d).toInt()) (52f * d).toInt() else (48f * d).toInt()
-            val footerH = maxOf(nav.bottom, minImeFooterPx)
-            footer.layoutParams = footer.layoutParams.apply { height = footerH }
+            footer.layoutParams = footer.layoutParams.apply { height = nav.bottom }
             v.setPadding(nav.left, 0, nav.right, 0)
             insets
         }
@@ -264,6 +258,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             visibility = View.GONE
             clipChildren = false
             clipToPadding = false
+            isMotionEventSplittingEnabled = true
         }
 
         fun makeFloatingKeys(side: FloatingSide): RainbowKeysView = RainbowKeysView(this, this).apply {
@@ -714,7 +709,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     override fun onWindowShown() {
         super.onWindowShown()
-        applyBackdropBlur()
+        applyThemeChrome()
         clipboardStore.capturePrimaryClip()
         refreshSuggestionsBar()
     }

@@ -73,7 +73,12 @@ final class RainbowKeyboardCanvasView: UIView {
                 let layoutChanged = oldValue.showNumberRow != settings.showNumberRow ||
                     oldValue.language != settings.language ||
                     oldValue.englishDialect != settings.englishDialect ||
-                    oldValue.splitMode != settings.splitMode
+                    oldValue.splitMode != settings.splitMode ||
+                    oldValue.leftSplitSpacePct != settings.leftSplitSpacePct ||
+                    oldValue.rightSplitSpacePct != settings.rightSplitSpacePct ||
+                    oldValue.splitGapPct != settings.splitGapPct ||
+                    oldValue.splitLeftWidthPct != settings.splitLeftWidthPct ||
+                    oldValue.splitRightWidthPct != settings.splitRightWidthPct
                 if !settings.animationsEnabled {
                     ripples.removeAll()
                     particles.removeAll()
@@ -235,10 +240,13 @@ final class RainbowKeyboardCanvasView: UIView {
 
     private func splitHalves() -> (left: (CGFloat, CGFloat), right: (CGFloat, CGFloat)) {
         let w = bounds.width
-        let gapFrac: CGFloat = isLandscapeOrientation() ? 0.28 : 0.14
+        let gapFrac: CGFloat = isLandscapeOrientation()
+            ? max(0.10, min(0.46, CGFloat(settings.splitGapPct) / 100.0))
+            : 0.14
         let gapW = w * gapFrac
-        let halfW = (w - gapW - 6) / 2
-        return ((3, 3 + halfW), (3 + halfW + gapW, w - 3))
+        let usable = w - gapW - 6
+        let lw = usable * 0.5
+        return ((3, 3 + lw), (3 + lw + gapW, w - 3))
     }
 
     private func buildKeys() {
@@ -404,20 +412,24 @@ final class RainbowKeyboardCanvasView: UIView {
         case .hindi: spaceTitle = "हिन्दी"
         }
         if split {
-            // Dual-thumb split bottom row: BOTH halves have their own Spacebar + empty gap in center!
+            // Dual-thumb split bottom row: customizable Spacebar widths (Right larger by default!) + empty gap!
+            let lsp = max(0.35, min(0.72, CGFloat(settings.leftSplitSpacePct) / 100.0))
+            let lRest = max(0.28, 1.0 - lsp)
             var leftBottom: [(String, String, CGFloat)] = [
-                (page == .alpha ? "?123" : "ABC", page == .alpha ? "PAGE:SYM1" : "PAGE:ALPHA", 1.25),
-                (",", "TXT:,", 0.90)
+                (page == .alpha ? "?123" : "ABC", page == .alpha ? "PAGE:SYM1" : "PAGE:ALPHA", lRest * 0.56),
+                (",", "TXT:,", lRest * 0.44)
             ]
             if showGlobeKey {
-                leftBottom.append(("🌐", "GLOBE", 0.80))
-                leftBottom.append(("Space", "SPACE", 1.55))
+                leftBottom.append(("🌐", "GLOBE", lRest * 0.36))
+                leftBottom.append(("Space", "SPACE", lsp))
             } else {
-                leftBottom.append(("Space", "SPACE", 2.35))
+                leftBottom.append(("Space", "SPACE", lsp))
             }
+            let rsp = max(0.40, min(0.78, CGFloat(settings.rightSplitSpacePct) / 100.0))
+            let rRest = max(0.22, 1.0 - rsp)
             let rightBottom: [(String, String, CGFloat)] = [
-                (settings.language == .hinglish ? "EN→हि" : "Space", "SPACE", 2.55),
-                (enterLabel, "ENTER", 1.45)
+                (settings.language == .hinglish ? "EN→हि" : "Space", "SPACE", rsp),
+                (enterLabel, "ENTER", rRest)
             ]
             let lU = leftBottom.reduce(CGFloat(0)) { $0 + $1.2 }
             var lx = halves.left.0
