@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "1.5.2",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.2/JawaharKeyboard-v1.5.2-release.apk",
-  "sha256": "3e3ba7ce3aae213e1a0ff2cc19e5c3d1560d1c9c140eb762a8c48f54c766cb41",
-  "notes": "v1.5.2: True blank center gap in landscape split preview (Android & iOS), removed wasted bottom branding bar (credit moved to app header), enabled explicit multi-panel touch splitting for two-thumb simultaneous typing, added onWindowShown floating refresh, touch-through unit test, and mirrored Split Spacebar/Gap/Reset controls to iOS."
+  "versionCode": 11,
+  "versionName": "1.6.0",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.6.0/JawaharKeyboard-v1.6.0-release.apk",
+  "sha256": "4733f8c8811b3a3e6c9e6a223b31b204614ca01409e97c934c544972a608cf7b",
+  "notes": "v1.6.0: Pure Apple iOS 26 clear optical Liquid Glass (Android 13+ AGSL Fresnel/chromatic rim/water-ripple shader + cached gradient fallback + iOS UIGlassEffect.clear), jelly droplet spring wobble with dedicated toggles/strength slider (Master OFF halts all), built-in EN/Hinglish->Urdu Game-Chat Translator (direct replace + Undo, Mini Liquid Glass strip for Unity/Unreal games, offline Hinglish phrasebook + ML Kit on-device ~30 MB pack + free HTTPS fallback, instant Urdu callout chips), ARM-only slimmed release APK (~31.4 MB)."
 }

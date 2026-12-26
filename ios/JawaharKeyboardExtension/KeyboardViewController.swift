@@ -10,18 +10,35 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     private var backdropBlurView = UIVisualEffectView()
     private var headerRow = UIStackView()
     private var langButton = UIButton(type: .system)
+    private var translateButton = UIButton(type: .system)
     private var settingsButton = UIButton(type: .system)
     private var topBar = UIStackView()
+    private var translatorBar = UIView()
+    private var translatorHeightConstraint: NSLayoutConstraint?
+    private var translatorPairBtn = UIButton(type: .system)
+    private var translatorInputLabel = UILabel()
+    private var translatorPreviewLabel = UILabel()
+    private var translatorStatusLabel = UILabel()
+    private var calloutsScroll = UIScrollView()
+    private var calloutsStack = UIStackView()
+    private var calloutsHeightConstraint: NSLayoutConstraint?
     private var canvas = RainbowKeyboardCanvasView()
     private var quickDrawer = UIScrollView()
     private var quickStack = UIStackView()
     private var showingQuickSettings = false
+    private var showingTranslator = false
+    private var showingCallouts = false
     private var footerLabel = UILabel()
     private var heightConstraint: NSLayoutConstraint?
 
     private var currentWord = ""
     private var lastAutoOrig: String?
     private var lastAutoRepl: String?
+    private var lastTranslateOrig: String?
+    private var lastTranslateRepl: String?
+    private var translatorBuffer = ""
+    private var translatorResult = ""
+    private var translatePair = GameTranslatorEngine.shared.loadPair()
     private var lastSpaceTime: TimeInterval = 0
 
     override func viewDidLoad() {
@@ -38,11 +55,11 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         headerRow.alignment = .fill
         headerRow.translatesAutoresizingMaskIntoConstraints = false
 
-        langButton.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .heavy)
+        langButton.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .heavy)
         langButton.setTitleColor(.black, for: .normal)
         langButton.backgroundColor = UIColor.fromHex(0x00E5FF)
         langButton.layer.cornerRadius = 11
-        langButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        langButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
         langButton.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             let vals = KeyboardLang.allCases
@@ -50,14 +67,26 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             self.didToggleLanguage(vals[(idx + 1) % vals.count])
         }, for: .touchUpInside)
 
+        translateButton.setTitle("UR", for: .normal)
+        translateButton.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .heavy)
+        translateButton.setTitleColor(.white, for: .normal)
+        translateButton.backgroundColor = UIColor.white.withAlphaComponent(0.18)
+        translateButton.layer.cornerRadius = 11
+        translateButton.layer.borderWidth = 0.8
+        translateButton.layer.borderColor = UIColor.fromHex(0x6CE8FF, alpha: 0.65).cgColor
+        translateButton.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        translateButton.addAction(UIAction { [weak self] _ in
+            self?.toggleTranslator()
+        }, for: .touchUpInside)
+
         settingsButton.setTitle("🎨", for: .normal)
-        settingsButton.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .bold)
+        settingsButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .bold)
         settingsButton.setTitleColor(.white, for: .normal)
         settingsButton.backgroundColor = UIColor.white.withAlphaComponent(0.18)
         settingsButton.layer.cornerRadius = 11
         settingsButton.layer.borderWidth = 0.8
         settingsButton.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
-        settingsButton.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        settingsButton.widthAnchor.constraint(equalToConstant: 34).isActive = true
         settingsButton.addAction(UIAction { [weak self] _ in
             self?.toggleQuickSettings()
         }, for: .touchUpInside)
@@ -69,7 +98,10 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
 
         headerRow.addArrangedSubview(langButton)
         headerRow.addArrangedSubview(topBar)
+        headerRow.addArrangedSubview(translateButton)
         headerRow.addArrangedSubview(settingsButton)
+
+        setupTranslatorBar()
 
         canvas.settings = settings
         canvas.showGlobeKey = needsInputModeSwitchKey
@@ -99,6 +131,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         footerLabel.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(headerRow)
+        view.addSubview(translatorBar)
         view.addSubview(canvas)
         view.addSubview(quickDrawer)
         view.addSubview(footerLabel)
@@ -106,6 +139,8 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         let bodyH = CGFloat(236 * settings.heightPercent / 100)
         let hc = canvas.heightAnchor.constraint(equalToConstant: max(165, min(330, bodyH)))
         heightConstraint = hc
+        let thc = translatorBar.heightAnchor.constraint(equalToConstant: 0)
+        translatorHeightConstraint = thc
 
         NSLayoutConstraint.activate([
             backdropBlurView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -118,7 +153,12 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             headerRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
             headerRow.heightAnchor.constraint(equalToConstant: 46),
 
-            canvas.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 4),
+            translatorBar.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 2),
+            translatorBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+            translatorBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            thc,
+
+            canvas.topAnchor.constraint(equalTo: translatorBar.bottomAnchor, constant: 3),
             canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hc,
@@ -167,7 +207,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         if isSplit { return }
         if #available(iOS 26.0, *),
            settings.glassPreset == .liquidGlass || settings.glassPreset == .rainbowWaveGlass {
-            backdropBlurView.effect = UIGlassEffect(style: .regular)
+            backdropBlurView.effect = UIGlassEffect(style: settings.glassPreset == .liquidGlass ? .clear : .regular)
         } else if settings.glassPreset == .cleanMinimal {
             backdropBlurView.effect = nil
         } else if settings.glassPreset == .midnightDarkGlass || settings.glassPreset == .glossyCrystal {
@@ -177,7 +217,217 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         }
         backdropBlurView.alpha = settings.glassPreset == .cleanMinimal
             ? 0.14
-            : (settings.glassPreset == .frostedBlur ? 0.92 : CGFloat(0.45 + Double(settings.blurStrength) * 0.005))
+            : (settings.glassPreset == .liquidGlass
+                ? CGFloat(0.38 + Double(settings.blurStrength) * 0.004)
+                : (settings.glassPreset == .frostedBlur ? 0.92 : CGFloat(0.45 + Double(settings.blurStrength) * 0.005)))
+    }
+
+    private func setupTranslatorBar() {
+        translatorBar.isHidden = true
+        translatorBar.clipsToBounds = true
+        translatorBar.translatesAutoresizingMaskIntoConstraints = false
+        translatorBar.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        translatorBar.layer.cornerRadius = 12
+        translatorBar.layer.borderWidth = 0.9
+        translatorBar.layer.borderColor = UIColor.white.withAlphaComponent(0.48).cgColor
+
+        let vStack = UIStackView()
+        vStack.axis = .vertical
+        vStack.spacing = 4
+        vStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let top = UIStackView()
+        top.axis = .horizontal
+        top.spacing = 4
+        top.alignment = .center
+        top.heightAnchor.constraint(equalToConstant: 36).isActive = true
+
+        translatorPairBtn.setTitle(translatePair.label, for: .normal)
+        translatorPairBtn.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .heavy)
+        translatorPairBtn.setTitleColor(.black, for: .normal)
+        translatorPairBtn.backgroundColor = UIColor.fromHex(0x6CE8FF)
+        translatorPairBtn.layer.cornerRadius = 8
+        translatorPairBtn.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        translatorPairBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        translatorPairBtn.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let all = TranslatePair.allCases
+            let idx = all.firstIndex(of: self.translatePair) ?? 0
+            self.translatePair = all[(idx + 1) % all.count]
+            GameTranslatorEngine.shared.savePair(self.translatePair)
+            self.translatorPairBtn.setTitle(self.translatePair.label, for: .normal)
+            self.refreshTranslatorPreview()
+        }, for: .touchUpInside)
+
+        let textCol = UIStackView()
+        textCol.axis = .vertical
+        textCol.spacing = 1
+
+        translatorInputLabel.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+        translatorInputLabel.textColor = UIColor.white.withAlphaComponent(0.88)
+        translatorInputLabel.text = "Type English or Hinglish…"
+        translatorInputLabel.lineBreakMode = .byTruncatingHead
+
+        translatorPreviewLabel.font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        translatorPreviewLabel.textColor = .white
+        translatorPreviewLabel.text = ""
+        translatorPreviewLabel.lineBreakMode = .byTruncatingHead
+
+        textCol.addArrangedSubview(translatorInputLabel)
+        textCol.addArrangedSubview(translatorPreviewLabel)
+
+        translatorStatusLabel.font = UIFont.systemFont(ofSize: 8.5, weight: .medium)
+        translatorStatusLabel.textColor = UIColor.fromHex(0x8BEFFF)
+        translatorStatusLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        func miniBtn(_ title: String, tint: UIColor, width: CGFloat = 28, action: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setTitle(title, for: .normal)
+            b.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+            b.setTitleColor(.white, for: .normal)
+            b.backgroundColor = tint
+            b.layer.cornerRadius = 8
+            b.widthAnchor.constraint(equalToConstant: width).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+            return b
+        }
+
+        let calloutBtn = miniBtn("⚡", tint: UIColor.white.withAlphaComponent(0.20)) { [weak self] in
+            guard let self = self else { return }
+            self.showingCallouts.toggle()
+            self.updateTranslatorHeight()
+        }
+        let directBtn = miniBtn("⇄", tint: UIColor.fromHex(0x2B5FFF, alpha: 0.72)) { [weak self] in
+            self?.triggerDirectTranslate()
+        }
+        let sendBtn = miniBtn("✓", tint: UIColor.fromHex(0x00A86B, alpha: 0.85)) { [weak self] in
+            self?.commitTranslatorResult()
+        }
+        let closeBtn = miniBtn("✕", tint: UIColor.white.withAlphaComponent(0.18), width: 24) { [weak self] in
+            self?.showingTranslator = false
+            self?.showingCallouts = false
+            self?.updateTranslatorHeight()
+        }
+
+        top.addArrangedSubview(translatorPairBtn)
+        top.addArrangedSubview(textCol)
+        top.addArrangedSubview(translatorStatusLabel)
+        top.addArrangedSubview(calloutBtn)
+        top.addArrangedSubview(directBtn)
+        top.addArrangedSubview(sendBtn)
+        top.addArrangedSubview(closeBtn)
+
+        calloutsScroll.showsHorizontalScrollIndicator = false
+        calloutsScroll.translatesAutoresizingMaskIntoConstraints = false
+        calloutsStack.axis = .horizontal
+        calloutsStack.spacing = 6
+        calloutsStack.translatesAutoresizingMaskIntoConstraints = false
+        calloutsScroll.addSubview(calloutsStack)
+        for phrase in GameTranslatorEngine.shared.loadCallouts() {
+            let b = UIButton(type: .system)
+            b.setTitle(phrase, for: .normal)
+            b.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+            b.setTitleColor(.white, for: .normal)
+            b.backgroundColor = UIColor.fromHex(0x0099B8, alpha: 0.55)
+            b.layer.cornerRadius = 9
+            b.layer.borderWidth = 0.7
+            b.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            b.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+            b.addAction(UIAction { [weak self] _ in
+                self?.textDocumentProxy.insertText(phrase + " ")
+            }, for: .touchUpInside)
+            calloutsStack.addArrangedSubview(b)
+        }
+        let ch = calloutsScroll.heightAnchor.constraint(equalToConstant: 0)
+        calloutsHeightConstraint = ch
+
+        vStack.addArrangedSubview(top)
+        vStack.addArrangedSubview(calloutsScroll)
+        translatorBar.addSubview(vStack)
+
+        NSLayoutConstraint.activate([
+            vStack.topAnchor.constraint(equalTo: translatorBar.topAnchor, constant: 4),
+            vStack.leadingAnchor.constraint(equalTo: translatorBar.leadingAnchor, constant: 6),
+            vStack.trailingAnchor.constraint(equalTo: translatorBar.trailingAnchor, constant: -6),
+            vStack.bottomAnchor.constraint(equalTo: translatorBar.bottomAnchor, constant: -4),
+
+            calloutsStack.topAnchor.constraint(equalTo: calloutsScroll.topAnchor),
+            calloutsStack.leadingAnchor.constraint(equalTo: calloutsScroll.leadingAnchor),
+            calloutsStack.trailingAnchor.constraint(equalTo: calloutsScroll.trailingAnchor),
+            calloutsStack.bottomAnchor.constraint(equalTo: calloutsScroll.bottomAnchor),
+            calloutsStack.heightAnchor.constraint(equalTo: calloutsScroll.heightAnchor),
+            ch
+        ])
+    }
+
+    private func toggleTranslator() {
+        showingTranslator.toggle()
+        if showingTranslator && showingQuickSettings { toggleQuickSettings() }
+        updateTranslatorHeight()
+        if showingTranslator { refreshTranslatorPreview() }
+    }
+
+    private func updateTranslatorHeight() {
+        translatorBar.isHidden = !showingTranslator
+        calloutsScroll.isHidden = !showingCallouts
+        calloutsHeightConstraint?.constant = showingCallouts ? 30 : 0
+        translatorHeightConstraint?.constant = showingTranslator ? (showingCallouts ? 78 : 44) : 0
+        translateButton.backgroundColor = showingTranslator
+            ? UIColor.fromHex(0x6CE8FF)
+            : UIColor.white.withAlphaComponent(0.18)
+        translateButton.setTitleColor(showingTranslator ? .black : .white, for: .normal)
+    }
+
+    private func refreshTranslatorPreview() {
+        let trimmed = translatorBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        translatorInputLabel.text = trimmed.isEmpty ? "Type English or Hinglish…" : translatorBuffer
+        if trimmed.isEmpty {
+            translatorResult = ""
+            translatorPreviewLabel.text = ""
+            translatorStatusLabel.text = ""
+            return
+        }
+        translatorPreviewLabel.textAlignment = translatePair.isRtlDst ? .right : .left
+        translatorPreviewLabel.semanticContentAttribute = translatePair.isRtlDst ? .forceRightToLeft : .forceLeftToRight
+        let snapshot = trimmed
+        GameTranslatorEngine.shared.translateAsync(text: snapshot, pair: translatePair, hasFullAccess: hasFullAccess) { [weak self] out, tag in
+            guard let self = self, self.translatorBuffer.trimmingCharacters(in: .whitespacesAndNewlines) == snapshot else { return }
+            self.translatorResult = out
+            self.translatorPreviewLabel.text = out
+            self.translatorStatusLabel.text = tag == "allow-access" ? "Allow Full Access" : (tag == "instant" ? "⚡" : (tag == "online" ? "🌐" : "off"))
+        }
+    }
+
+    private func commitTranslatorResult() {
+        let out = translatorResult.isEmpty ? translatorBuffer : translatorResult
+        if !out.isEmpty {
+            textDocumentProxy.insertText(out + " ")
+        }
+        translatorBuffer = ""
+        translatorResult = ""
+        refreshTranslatorPreview()
+    }
+
+    /// Workflow A: One-tap replace before-cursor text with Urdu translation + Undo chip!
+    private func triggerDirectTranslate() {
+        let rawBefore = textDocumentProxy.documentContextBeforeInput ?? ""
+        let slice = String(rawBefore.suffix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if slice.isEmpty {
+            if !showingTranslator { toggleTranslator() }
+            return
+        }
+        let target = slice.components(separatedBy: CharacterSet(charactersIn: "\n.!?")).last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? slice
+        guard !target.isEmpty else { return }
+        GameTranslatorEngine.shared.translateAsync(text: target, pair: translatePair, hasFullAccess: hasFullAccess) { [weak self] out, _ in
+            guard let self = self, !out.isEmpty, out != target else { return }
+            for _ in 0..<target.count { self.textDocumentProxy.deleteBackward() }
+            self.textDocumentProxy.insertText(out)
+            self.lastTranslateOrig = target
+            self.lastTranslateRepl = out
+            self.currentWord = ""
+            self.refreshBar()
+        }
     }
 
     private func saveAndApplySettings(_ next: KeyboardSettings) {
@@ -327,6 +577,18 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         }, for: .touchUpInside)
         quickStack.addArrangedSubview(resetSplitBtn)
         if settings.animationsEnabled {
+            addToggle("Liquid Splash Wobble (Jelly)", isOn: settings.animLiquidWobble) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animLiquidWobble = v; self.saveAndApplySettings(n)
+            }
+            addToggle("Water Ripple Wave", isOn: settings.animWaterRipple) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.animWaterRipple = v; self.saveAndApplySettings(n)
+            }
+            addSlider("Wave / Wobble Strength (\(settings.waveStrength)%)", value: Float(settings.waveStrength), minVal: 0, maxVal: 100) { [weak self] v in
+                guard let self = self else { return }
+                var n = self.settings; n.waveStrength = Int(v); self.saveAndApplySettings(n)
+            }
             addToggle("Tap Wave / Ripple", isOn: settings.animWaveRipple) { [weak self] v in
                 guard let self = self else { return }
                 var n = self.settings; n.animWaveRipple = v; self.saveAndApplySettings(n)
@@ -474,6 +736,18 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             return
         }
 
+        // One-tap Undo chip after direct EN->UR translation
+        if let orig = lastTranslateOrig, let repl = lastTranslateRepl {
+            topBar.addArrangedSubview(makeChip("↩ Undo UR", primary: true) { [weak self] in
+                guard let self = self else { return }
+                for _ in 0..<repl.count { self.textDocumentProxy.deleteBackward() }
+                self.textDocumentProxy.insertText(orig)
+                self.lastTranslateOrig = nil
+                self.lastTranslateRepl = nil
+                self.refreshBar()
+            })
+        }
+
         // Front-row Paste chip (48h clipboard!) when not mid-word
         let clips = currentWord.isEmpty ? WordAndGrammarEngine.shared.loadClips() : []
         if let latest = clips.first {
@@ -511,6 +785,11 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     // MARK: RainbowKeyboardActionDelegate
 
     func didCommitText(_ text: String) {
+        if showingTranslator {
+            translatorBuffer += text
+            refreshTranslatorPreview()
+            return
+        }
         let now = CACurrentMediaTime()
         if settings.language == .english && settings.fontStyle != .normal &&
             text.count == 1 && text.first!.isASCII && (text.first!.isLetter || text.first!.isNumber) {
@@ -578,6 +857,11 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     }
 
     func didDeleteChar() {
+        if showingTranslator {
+            if !translatorBuffer.isEmpty { translatorBuffer.removeLast() }
+            refreshTranslatorPreview()
+            return
+        }
         if let orig = lastAutoOrig, let repl = lastAutoRepl,
            (textDocumentProxy.documentContextBeforeInput ?? "").hasSuffix(repl) {
             for _ in 0..<repl.count { textDocumentProxy.deleteBackward() }
@@ -599,6 +883,10 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     }
 
     func didEnter() {
+        if showingTranslator {
+            commitTranslatorResult()
+            return
+        }
         saveEmailIfPresent(in: textDocumentProxy.documentContextBeforeInput ?? "")
         if !currentWord.isEmpty && settings.language == .hinglish {
             let dev = HinglishEngine.shared.primary(currentWord, smartProximity: settings.smartProximityAutoCorrect)

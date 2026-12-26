@@ -47,6 +47,7 @@ struct ContentView: View {
     @State private var splashCounter = 0
     @State private var testChat = ""
     @State private var testEmail = ""
+    @State private var translatePair = GameTranslatorEngine.shared.loadPair()
 
     private var paletteGradient: LinearGradient {
         LinearGradient(colors: settings.activePalette.map { Color(uiColor: $0) }, startPoint: .leading, endPoint: .trailing)
@@ -121,7 +122,7 @@ struct ContentView: View {
                         ? AnyShapeStyle(Color.clear)
                         : AnyShapeStyle(LinearGradient(
                             colors: settings.glassPreset == .liquidGlass
-                                ? [Color(red: 0.80, green: 0.90, blue: 1.0), Color(red: 0.91, green: 0.85, blue: 1.0), Color(red: 1.0, green: 0.89, blue: 0.96)]
+                                ? [Color(red: 0.09, green: 0.24, blue: 0.44), Color(red: 0.19, green: 0.15, blue: 0.36), Color(red: 0.07, green: 0.26, blue: 0.38)]
                                 : (settings.glassPreset == .frostedBlur
                                     ? [Color(red: 0.91, green: 0.93, blue: 0.95), Color(red: 0.77, green: 0.81, blue: 0.87)]
                                     : (settings.glassPreset == .glossyCrystal
@@ -143,7 +144,7 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         ForEach(GlassPreset.allCases, id: \.self) { gp in
                             let sel = settings.glassPreset == gp
-                            let isLight = (gp == .liquidGlass || gp == .frostedBlur)
+                            let isLight = (gp == .frostedBlur)
                             Button {
                                 var n = settings; n.glassPreset = gp; update(n)
                             } label: {
@@ -161,7 +162,7 @@ struct ContentView: View {
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                                 .background(
                                     LinearGradient(
-                                        colors: gp == .liquidGlass ? [Color(red: 0.80, green: 0.91, blue: 1.0), Color(red: 0.91, green: 0.84, blue: 1.0), Color(red: 1.0, green: 0.87, blue: 0.95)]
+                                        colors: gp == .liquidGlass ? [Color(red: 0.11, green: 0.30, blue: 0.56), Color(red: 0.24, green: 0.16, blue: 0.46), Color(red: 0.08, green: 0.32, blue: 0.44)]
                                             : gp == .frostedBlur ? [Color(red: 0.94, green: 0.95, blue: 0.97), Color(red: 0.81, green: 0.85, blue: 0.89)]
                                             : gp == .glossyCrystal ? [Color(red: 0.18, green: 0.45, blue: 0.82), Color(red: 0.05, green: 0.18, blue: 0.42)]
                                             : gp == .rainbowWaveGlass ? [Color.pink, Color.cyan]
@@ -264,6 +265,12 @@ struct ContentView: View {
                 Divider().background(Color.white.opacity(0.15))
                 Toggle("Enable Animations (Master OFF)", isOn: Binding(get: { settings.animationsEnabled }, set: { var n = settings; n.animationsEnabled = $0; update(n) })).foregroundColor(.white)
                 if settings.animationsEnabled {
+                    Toggle("Liquid Splash Wobble (Jelly)", isOn: Binding(get: { settings.animLiquidWobble }, set: { var n = settings; n.animLiquidWobble = $0; update(n) })).foregroundColor(.white)
+                    Toggle("Water Ripple Wave", isOn: Binding(get: { settings.animWaterRipple }, set: { var n = settings; n.animWaterRipple = $0; update(n) })).foregroundColor(.white)
+                    VStack(alignment: .leading) {
+                        Text("Wave / Wobble Strength: \(settings.waveStrength)%").font(.caption).foregroundColor(.white)
+                        Slider(value: Binding(get: { Double(settings.waveStrength) }, set: { var n = settings; n.waveStrength = Int($0); update(n) }), in: 0...100, step: 1)
+                    }
                     Toggle("Tap Wave / Ripple", isOn: Binding(get: { settings.animWaveRipple }, set: { var n = settings; n.animWaveRipple = $0; update(n) })).foregroundColor(.white)
                     Toggle("Sparkles / Particles", isOn: Binding(get: { settings.animSparkles }, set: { var n = settings; n.animSparkles = $0; update(n) })).foregroundColor(.white)
                     Toggle("Background Rainbow Motion", isOn: Binding(get: { settings.animBgMotion }, set: { var n = settings; n.animBgMotion = $0; update(n) })).foregroundColor(.white)
@@ -328,6 +335,19 @@ struct ContentView: View {
                     chip(d.label, active: settings.englishDialect == d) { var n = settings; n.englishDialect = d; update(n) }
                 }
             }
+            Text("Live Game Translator (EN / Hinglish → Urdu)").font(.caption).foregroundColor(.cyan)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(TranslatePair.allCases, id: \.self) { p in
+                        chip(p.label, active: translatePair == p) {
+                            translatePair = p
+                            GameTranslatorEngine.shared.savePair(p)
+                        }
+                    }
+                }
+            }
+            Text("Tap 'UR' on the keyboard toolbar to open the translucent Mini Translator Strip or ⇄ to replace chat text directly. Turn ON 'Allow Full Access' for live online Hinglish/sentence translation (common gaming phrases work offline!).")
+                .font(.system(size: 11)).foregroundColor(Color(white: 0.72))
             Text("Split Keyboard (Landscape / Gaming)").font(.caption).foregroundColor(.cyan)
             HStack {
                 ForEach(SplitMode.allCases, id: \.self) { sm in

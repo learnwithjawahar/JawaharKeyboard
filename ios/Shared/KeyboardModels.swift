@@ -127,7 +127,7 @@ enum GlassPreset: String, CaseIterable, Codable {
     }
     var subtitle: String {
         switch self {
-        case .liquidGlass: return "3D clear • Iridescent"
+        case .liquidGlass: return "Clear iOS 26 lens"
         case .frostedBlur: return "Matte • Grain • Blur"
         case .glossyCrystal: return "Wet shine • Mirror"
         case .rainbowWaveGlass: return "Liquid rainbow tint"
@@ -328,6 +328,9 @@ struct KeyboardSettings: Codable, Equatable {
     // Complete animation controls (master OFF truly stops CADisplayLink)
     var animationsEnabled: Bool = true
     var animWaveRipple: Bool = true
+    var animLiquidWobble: Bool = true
+    var animWaterRipple: Bool = true
+    var waveStrength: Int = 80
     var animSparkles: Bool = true
     var animBgMotion: Bool = true
     var animKeyPop: Bool = true
@@ -346,7 +349,7 @@ struct KeyboardSettings: Codable, Equatable {
 
 final class KeyboardConfigStore {
     static let appGroup = "group.com.richainfotech.jawaharkeyboard"
-    private static let keySettings = "jawahar_kb_settings_v3" // Auto-activates Liquid Glass default on upgrade!
+    private static let keySettings = "jawahar_kb_settings_v4" // Auto-activates Clear iOS 26 Liquid Glass & Jelly physics!
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard

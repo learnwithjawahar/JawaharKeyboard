@@ -87,7 +87,7 @@ final class RainbowKeyboardCanvasView: UIView {
                 } else {
                     if !settings.animWaveRipple { ripples.removeAll() }
                     if !settings.animSparkles { particles.removeAll() }
-                    if !settings.animKeyPop { flashes.removeAll() }
+                    if !settings.animKeyPop && !settings.animLiquidWobble && !settings.animWaterRipple { flashes.removeAll() }
                     if needsAnimationLoop() { startLoop() } else { stopLoop() }
                 }
                 if layoutChanged { buildKeys() }
@@ -125,7 +125,7 @@ final class RainbowKeyboardCanvasView: UIView {
     private var keys: [IOSKeyDef] = []
     private var ripples: [IOSRipple] = []
     private var particles: [IOSParticle] = []
-    private var flashes: [Int: (color: UIColor, start: TimeInterval)] = [:]
+    private var flashes: [Int: (color: UIColor, start: TimeInterval, tapX: CGFloat, tapY: CGFloat)] = [:]
 
     private var displayLink: CADisplayLink?
     private var animTime: CGFloat = 0
@@ -538,7 +538,9 @@ final class RainbowKeyboardCanvasView: UIView {
             distinctKeys: settings.distinctKeyColors,
             lastTapNx: lastTapNx, lastTapNy: lastTapNy
         )
-        if let k = key, settings.animKeyPop { flashes[k.index] = (color, now) }
+        if let k = key, (settings.animKeyPop || settings.animLiquidWobble || settings.animWaterRipple) {
+            flashes[k.index] = (color, now, pt.x, pt.y)
+        }
         if settings.animWaveRipple && effInt > 0.02 {
             ripples.append(IOSRipple(x: pt.x, y: pt.y, start: now, color: color, maxR: 115 * settings.splashIntensity * effInt, seed: CGFloat.random(in: 0...50)))
             if ripples.count > 7 { ripples.removeFirst() }
@@ -709,18 +711,19 @@ final class RainbowKeyboardCanvasView: UIView {
             }
             switch settings.glassPreset {
             case .liquidGlass:
-                let bgGrad = [UIColor.fromHex(0xCDE5FF, alpha: 0.20 + op * 0.28).cgColor,
-                              UIColor.fromHex(0xE3D8FF, alpha: 0.16 + op * 0.26).cgColor,
-                              UIColor.fromHex(0xFFE1F3, alpha: 0.20 + op * 0.28).cgColor] as CFArray
+                // Pure crystal-clear iOS 26 optical glass container (no milky/dark fill!)
+                let bgGrad = [UIColor.white.withAlphaComponent(0.04 + op * 0.06).cgColor,
+                              UIColor.fromHex(0xB8E5FF, alpha: 0.03 + op * 0.04).cgColor,
+                              UIColor.fromHex(0xFFD6F2, alpha: 0.04 + op * 0.05).cgColor] as CFArray
                 if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 0.5, 1]) {
                     ctx.drawLinearGradient(g, start: CGPoint(x: panel.minX, y: panel.minY), end: CGPoint(x: panel.maxX, y: panel.maxY), options: [])
                 }
-                let outer = UIBezierPath(roundedRect: panel.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 14)
-                ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.86).cgColor)
-                ctx.setLineWidth(2.0); ctx.addPath(outer.cgPath); ctx.strokePath()
-                let inner = UIBezierPath(roundedRect: panel.insetBy(dx: 3.6, dy: 3.6), cornerRadius: 12)
-                ctx.setStrokeColor(UIColor.fromHex(0x4A72A8, alpha: 0.24).cgColor)
-                ctx.setLineWidth(1.1); ctx.addPath(inner.cgPath); ctx.strokePath()
+                let outer = UIBezierPath(roundedRect: panel.insetBy(dx: 1.0, dy: 1.0), cornerRadius: 16)
+                ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.70).cgColor)
+                ctx.setLineWidth(1.25); ctx.addPath(outer.cgPath); ctx.strokePath()
+                let prism = UIBezierPath(roundedRect: panel.insetBy(dx: 2.1, dy: 2.1), cornerRadius: 15)
+                ctx.setStrokeColor(UIColor.fromHex(0x64DCFF, alpha: 0.34).cgColor)
+                ctx.setLineWidth(0.75); ctx.addPath(prism.cgPath); ctx.strokePath()
             case .frostedBlur:
                 let bgGrad = [UIColor.fromHex(0xEEF2F7, alpha: 0.44 + op * 0.40).cgColor,
                               UIColor.fromHex(0xCBD5E3, alpha: 0.44 + op * 0.40).cgColor] as CFArray
@@ -896,8 +899,12 @@ final class RainbowKeyboardCanvasView: UIView {
             lastTapNx: lastTapNx, lastTapNy: lastTapNy
         )
         var flashStr: CGFloat = 0
+        var flashAgeSec: TimeInterval = 1.0
+        var flashTapPt = CGPoint(x: k.rect.midX, y: k.rect.midY)
         if let f = flashes[k.index] {
-            let age = CGFloat((now - f.start) / 0.44)
+            flashAgeSec = max(0, now - f.start)
+            flashTapPt = CGPoint(x: f.tapX, y: f.tapY)
+            let age = CGFloat(flashAgeSec / 0.44)
             if age < 1 {
                 flashStr = (1 - age) * (1 - age)
                 col = RainbowColorEngine.lerp(col, f.color, t: flashStr * 0.85)
@@ -910,12 +917,27 @@ final class RainbowKeyboardCanvasView: UIView {
         let isActionKey = k.action == "ENTER"
         let glassOp = max(0.15, min(0.90, CGFloat(settings.glassOpacity) / 100.0))
         let gloss = max(0.0, min(1.0, CGFloat(settings.glossIntensity) / 100.0))
+        let waveStr = max(0.0, min(1.0, CGFloat(settings.waveStrength) / 100.0))
 
         ctx.saveGState()
-        if settings.animationsEnabled && settings.animKeyPop && isPressed {
-            ctx.translateBy(x: k.rect.midX, y: k.rect.midY)
-            ctx.scaleBy(x: 0.94, y: 0.94)
-            ctx.translateBy(x: -k.rect.midX, y: -k.rect.midY)
+        if settings.animationsEnabled {
+            var sx: CGFloat = 1.0
+            var sy: CGFloat = 1.0
+            if settings.animLiquidWobble && waveStr > 0.01 && flashAgeSec < 0.28 {
+                let env = exp(-9.5 * flashAgeSec)
+                let osc = cos(24.0 * flashAgeSec)
+                let amp = 0.14 * Double(waveStr)
+                sx = CGFloat(1.0 + amp * env * osc)
+                sy = CGFloat(1.0 - amp * env * osc)
+            } else if settings.animKeyPop && isPressed {
+                sx = 0.94
+                sy = 0.94
+            }
+            if sx != 1.0 || sy != 1.0 {
+                ctx.translateBy(x: k.rect.midX, y: k.rect.midY)
+                ctx.scaleBy(x: sx, y: sy)
+                ctx.translateBy(x: -k.rect.midX, y: -k.rect.midY)
+            }
         }
 
         let textColor: UIColor
@@ -929,23 +951,29 @@ final class RainbowKeyboardCanvasView: UIView {
             ctx.addPath(path.cgPath); ctx.strokePath()
             textColor = .white
         } else if settings.glassPreset == .liquidGlass {
-            // 3D clear molded Liquid Glass pill (ultra-clear body, double-bevel extruded wall, lavender Enter pill)
-            let pillR = min(r + 4.5, min(k.rect.width, k.rect.height) * 0.48)
+            // Pure Apple iOS 26 clear optical Liquid Glass pill (transparent lens body + prismatic rim + caustic bounce + tap water ripple)
+            let pillR = min(r + 5.0, min(k.rect.width, k.rect.height) * 0.48)
             let pPath = UIBezierPath(roundedRect: k.rect, cornerRadius: pillR)
-            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: pillR)
-            ctx.setFillColor(UIColor.fromHex(isActionKey ? 0x9A6EFF : 0x4A6FA8, alpha: isActionKey ? 0.28 : 0.18).cgColor)
-            ctx.addPath(lip.cgPath); ctx.fillPath()
+            // Soft outer drop rim (no muddy solid lip)
+            let shadowLip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 1.4), cornerRadius: pillR)
+            ctx.setFillColor(UIColor.black.withAlphaComponent(0.14).cgColor)
+            ctx.addPath(shadowLip.cgPath); ctx.fillPath()
 
             let gradColors: CFArray
             if isActionKey {
-                let a = min(0.93, 0.57 + glassOp * 0.34)
-                gradColors = [UIColor.fromHex(0x9AB4FF, alpha: a).cgColor, UIColor.fromHex(0xC89EFF, alpha: a).cgColor, UIColor.fromHex(0xE7AEFF, alpha: a - 0.04).cgColor] as CFArray
+                let a = min(0.56, 0.28 + glassOp * 0.24)
+                gradColors = [
+                    UIColor.fromHex(0x64C8FF, alpha: a).cgColor,
+                    UIColor.fromHex(0x748BFF, alpha: a - 0.04).cgColor,
+                    UIColor.fromHex(0xB478FF, alpha: a - 0.02).cgColor
+                ] as CFArray
             } else {
-                let a = min(0.58, (isMutedSpecial ? 0.17 : 0.12) + glassOp * 0.21 + (isPressed ? 0.22 : 0))
-                let c0 = UIColor.fromHex(isPressed ? 0xCDE0FF : (isMutedSpecial ? 0xD9E8FF : 0xF2F9FF), alpha: a + 0.08).cgColor
-                let c1 = UIColor.fromHex(isPressed ? 0xD8C4FF : 0xDCEBFF, alpha: a).cgColor
-                let c2 = UIColor.fromHex(isMutedSpecial ? 0xCFE0F8 : 0xF1E6FF, alpha: a + 0.05).cgColor
-                gradColors = [c0, c1, c2] as CFArray
+                let baseA = min(0.24, (isMutedSpecial ? 0.08 : 0.05) + glassOp * 0.11 + (isPressed ? 0.10 : 0))
+                gradColors = [
+                    UIColor.white.withAlphaComponent(baseA + 0.08 * gloss).cgColor,
+                    UIColor.fromHex(0xD8F2FF, alpha: baseA * 0.45).cgColor,
+                    UIColor.fromHex(0xFFE6FA, alpha: baseA * 0.85).cgColor
+                ] as CFArray
             }
             ctx.saveGState()
             ctx.addPath(pPath.cgPath); ctx.clip()
@@ -953,26 +981,49 @@ final class RainbowKeyboardCanvasView: UIView {
                 ctx.drawLinearGradient(g, start: CGPoint(x: k.rect.minX, y: k.rect.minY), end: CGPoint(x: k.rect.maxX, y: k.rect.maxY), options: [])
             }
             if gloss > 0.04 {
-                let sheenH = k.rect.height * 0.34
-                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent((isActionKey ? 0.54 : 0.46) * gloss).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
+                // Curved top specular arc highlight
+                let sheenH = k.rect.height * 0.36
+                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent((isActionKey ? 0.48 : 0.42) * gloss).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
                     ctx.drawLinearGradient(sg, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.minY + sheenH), options: [])
                 }
+                // Subtle caustic inner light bounce at bottom edge
+                if let cg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.clear.cgColor, UIColor.fromHex(0xB8F0FF, alpha: 0.24 * gloss).cgColor] as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(cg, start: CGPoint(x: 0, y: k.rect.maxY - k.rect.height * 0.28), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+                }
+            }
+            // Refractive tap water-ripple ring + specular splash flash inside the glass key
+            if settings.animationsEnabled && settings.animWaterRipple && waveStr > 0.01 && flashAgeSec < 0.42 {
+                let prog = CGFloat(flashAgeSec / 0.42)
+                let maxRad = hypot(k.rect.width, k.rect.height) * 0.85
+                let curRad = max(4, maxRad * (1 - pow(1 - prog, 2)))
+                let fade = (1 - prog) * waveStr
+                ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.75 * fade).cgColor)
+                ctx.setLineWidth(max(1.0, 2.8 * (1 - prog)))
+                ctx.strokeEllipse(in: CGRect(x: flashTapPt.x - curRad, y: flashTapPt.y - curRad, width: curRad * 2, height: curRad * 2))
+                ctx.setStrokeColor(UIColor.fromHex(0x6CE8FF, alpha: 0.55 * fade).cgColor)
+                ctx.setLineWidth(1.4)
+                let innerR = max(2, curRad * 0.72)
+                ctx.strokeEllipse(in: CGRect(x: flashTapPt.x - innerR, y: flashTapPt.y - innerR, width: innerR * 2, height: innerR * 2))
+                let bloomR = max(6, k.rect.height * 0.46 * (1 - prog * 0.4))
+                ctx.setFillColor(UIColor.white.withAlphaComponent(0.32 * fade).cgColor)
+                ctx.fillEllipse(in: CGRect(x: flashTapPt.x - bloomR, y: flashTapPt.y - bloomR, width: bloomR * 2, height: bloomR * 2))
             }
             ctx.restoreGState()
 
-            // Outer white-cyan iridescent rim + inner recessed glass bevel wall
-            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.76 + 0.22 * gloss).cgColor)
-            ctx.setLineWidth(isPressed ? 1.5 : 1.15)
-            ctx.addPath(pPath.cgPath); ctx.strokePath()
-            let inner1 = UIBezierPath(roundedRect: k.rect.insetBy(dx: 1.5, dy: 1.5), cornerRadius: max(3, pillR - 1.5))
-            ctx.setStrokeColor(UIColor.fromHex(isActionKey ? 0x6B52B8 : 0x567CB2, alpha: 0.28 + 0.16 * gloss).cgColor)
-            ctx.setLineWidth(0.85)
-            ctx.addPath(inner1.cgPath); ctx.strokePath()
-            let inner2 = UIBezierPath(roundedRect: k.rect.insetBy(dx: 2.7, dy: 2.7), cornerRadius: max(2.5, pillR - 2.7))
-            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.42 * (0.45 + 0.55 * gloss)).cgColor)
-            ctx.setLineWidth(0.6)
-            ctx.addPath(inner2.cgPath); ctx.strokePath()
-            textColor = isActionKey ? .white : UIColor.fromHex(0x1E3D63)
+            // Prismatic chromatic dispersion rim (bright top-left white/cyan -> bottom-right magenta tint)
+            let outerLayer = UIBezierPath(roundedRect: k.rect, cornerRadius: pillR)
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.68 + 0.28 * gloss).cgColor)
+            ctx.setLineWidth(isPressed ? 1.45 : 1.0)
+            ctx.addPath(outerLayer.cgPath); ctx.strokePath()
+            let cyanRim = UIBezierPath(roundedRect: k.rect.insetBy(dx: 0.9, dy: 0.9), cornerRadius: max(3, pillR - 0.9))
+            ctx.setStrokeColor(UIColor.fromHex(0x6CE8FF, alpha: 0.28 * (0.4 + 0.6 * gloss)).cgColor)
+            ctx.setLineWidth(0.75)
+            ctx.addPath(cyanRim.cgPath); ctx.strokePath()
+            let magRim = UIBezierPath(roundedRect: k.rect.insetBy(dx: 1.6, dy: 1.6), cornerRadius: max(2.5, pillR - 1.6))
+            ctx.setStrokeColor(UIColor.fromHex(0xFF7CE8, alpha: 0.22 * (0.4 + 0.6 * gloss)).cgColor)
+            ctx.setLineWidth(0.65)
+            ctx.addPath(magRim.cgPath); ctx.strokePath()
+            textColor = .white
         } else if settings.glassPreset == .frostedBlur {
             // Matte sandblasted Frosted Glass: dense velvety diffusion, zero glossy top streak!
             let fr = min(r, min(k.rect.width, k.rect.height) * 0.34)
@@ -1089,12 +1140,19 @@ final class RainbowKeyboardCanvasView: UIView {
             }
         }
 
-        // Draw crisp label
+        // Draw crisp label (with tight dark shadow ONLY behind glyph on Liquid Glass so white letters pop everywhere!)
         let fontSize: CGFloat = k.action == "SPACE" ? 11.5 : (k.label.count >= 4 ? 11.5 : 17.5)
-        let attrs: [NSAttributedString.Key: Any] = [
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
             .foregroundColor: textColor
         ]
+        if settings.glassPreset == .liquidGlass {
+            let sh = NSShadow()
+            sh.shadowColor = UIColor.black.withAlphaComponent(0.72)
+            sh.shadowBlurRadius = 3.0
+            sh.shadowOffset = CGSize(width: 0, height: 1.0)
+            attrs[.shadow] = sh
+        }
         let sz = (k.label as NSString).size(withAttributes: attrs)
         (k.label as NSString).draw(at: CGPoint(x: k.rect.midX - sz.width / 2, y: k.rect.midY - sz.height / 2), withAttributes: attrs)
 

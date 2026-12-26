@@ -97,6 +97,22 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     private var quickSettingsContainer: LinearLayout? = null
     private var backdropView: View? = null
 
+    // Live Game-Chat Translator (EN / Hinglish -> Proper Urdu)
+    private var translatorStrip: LinearLayout? = null
+    private var translatorInputTv: TextView? = null
+    private var translatorOutputTv: TextView? = null
+    private var translatorPairBtn: TextView? = null
+    private var translatorStatusTv: TextView? = null
+    private var translatorCalloutsRow: HorizontalScrollView? = null
+    private val translatorBuffer = StringBuilder()
+    private var translatorOutput = ""
+    private var translatorPair = TranslatePair.EN_UR
+    private var translatorOpen = false
+    private var translatorCalloutsVisible = true
+    private var translatorUndoOrig: String? = null
+    private var translatorUndoRepl: String? = null
+    private var translatorRunnable: Runnable? = null
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == "user_words") return@OnSharedPreferenceChangeListener
         handler.post {
@@ -348,6 +364,16 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         outerRoot.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         outerRoot.addView(floatLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        val tStrip = buildTranslatorStrip()
+        outerRoot.addView(tStrip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+            leftMargin = (6 * d).toInt()
+            rightMargin = (6 * d).toInt()
+            topMargin = (6 * d).toInt()
+        })
+        translatorStrip = tStrip
+        translatorPair = GameTranslatorEngine.loadPair(this)
+        updateTranslatorUi()
+
         imeRoot = outerRoot
         rootContainer = root
         floatingContainer = floatLayer
@@ -502,6 +528,14 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val d = resources.displayMetrics.density
         row.removeAllViews()
         listOf(
+            "🌐 ${translatorPair.label}" to {
+                row.visibility = View.GONE
+                toggleTranslatorStrip()
+            },
+            "⚡ ${translatorPair.dstCode.uppercase()}" to {
+                row.visibility = View.GONE
+                triggerDirectTranslate()
+            },
             "✥ Adjust" to {
                 row.visibility = View.GONE
                 setAdjustLayoutMode(!adjustLayoutMode)
@@ -575,7 +609,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val childLoc = IntArray(2)
         root.getLocationInWindow(rootLoc)
         val r = Rect()
-        listOfNotNull(leftFloatingPanel, rightFloatingPanel, floatingMenuStrip).forEach { v ->
+        listOfNotNull(leftFloatingPanel, rightFloatingPanel, floatingMenuStrip, translatorStrip).forEach { v ->
             if (v.visibility == View.VISIBLE && v.width > 0 && v.height > 0) {
                 v.getLocationInWindow(childLoc)
                 r.set(
@@ -619,6 +653,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     override fun onDestroy() {
         emojiSearchRunnable?.let { handler.removeCallbacks(it) }
         memeSearchRunnable?.let { handler.removeCallbacks(it) }
+        translatorRunnable?.let { handler.removeCallbacks(it) }
         KeyboardConfigStore.unregisterListener(this, prefListener)
         PersonalCacheStore.saveNow(this)
         clipboardStore.stopListening()
@@ -748,7 +783,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             )
             GlassPreset.LIQUID_GLASS -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0x70CBE6FF, 0x60E4D8FF.toInt(), 0x70FFE1F3.toInt())
+                intArrayOf(0x1EFFFFFF, 0x10D8EEFF, 0x1AF5E6FF)
             )
             GlassPreset.FROSTED_BLUR -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -792,7 +827,234 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     }
 
     private fun isLightGlass(): Boolean =
-        settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR
+        settings.glassPreset == GlassPreset.FROSTED_BLUR
+
+    private fun buildTranslatorStrip(): LinearLayout {
+        val d = resources.displayMetrics.density
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            elevation = 14f * d
+            setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 15f * d
+                setColor(0xD80A162C.toInt())
+                setStroke((1.2f * d).toInt().coerceAtLeast(1), 0xCC70E8FF.toInt())
+            }
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val pairBtn = TextView(this).apply {
+            text = translatorPair.label
+            textSize = 11f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.BLACK)
+            setPadding((8 * d).toInt(), (5 * d).toInt(), (8 * d).toInt(), (5 * d).toInt())
+            background = pillDrawable(0xFF6FE8FF.toInt(), Color.WHITE, 10f)
+            setOnClickListener {
+                val vals = TranslatePair.values()
+                translatorPair = vals[(vals.indexOf(translatorPair) + 1) % vals.size]
+                GameTranslatorEngine.savePair(this@RainbowKeyboardService, translatorPair)
+                scheduleTranslation(immediate = true)
+                updateTranslatorUi()
+            }
+        }
+        translatorPairBtn = pairBtn
+
+        val inTv = TextView(this).apply {
+            hint = "Type EN/Hinglish…"
+            textSize = 12.5f
+            maxLines = 2
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x99DCE8FF.toInt())
+            setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
+            background = pillDrawable(0x28FFFFFF, 0x44FFFFFF, 9f)
+        }
+        translatorInputTv = inTv
+
+        val outTv = TextView(this).apply {
+            hint = "اردو ترجمہ"
+            textSize = 13.5f
+            maxLines = 2
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF9BF0FF.toInt())
+            setHintTextColor(0x889BF0FF.toInt())
+            setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
+            background = pillDrawable(0x331668B8, 0x776FE8FF, 9f)
+            setOnClickListener { commitTranslatorResult() }
+        }
+        translatorOutputTv = outTv
+
+        val calloutBtn = TextView(this).apply {
+            text = "⚡"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = pillDrawable(0x33FFFFFF, 0x66FFFFFF, 9f)
+            setOnClickListener {
+                translatorCalloutsVisible = !translatorCalloutsVisible
+                translatorCalloutsRow?.visibility = if (translatorCalloutsVisible) View.VISIBLE else View.GONE
+                invalidateTouchableRegion()
+            }
+        }
+
+        val sendBtn = TextView(this).apply {
+            text = "✓"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.BLACK)
+            background = pillDrawable(0xFF00E676.toInt(), Color.WHITE, 10f)
+            setOnClickListener { commitTranslatorResult() }
+        }
+
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = pillDrawable(0x44FF5252, 0x88FF8A80.toInt(), 9f)
+            setOnClickListener {
+                translatorOpen = false
+                translatorStrip?.visibility = View.GONE
+                invalidateTouchableRegion()
+            }
+        }
+
+        topRow.addView(pairBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (32 * d).toInt()).apply { marginEnd = (5 * d).toInt() })
+        topRow.addView(inTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (5 * d).toInt() })
+        topRow.addView(outTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = (5 * d).toInt() })
+        topRow.addView(calloutBtn, LinearLayout.LayoutParams((30 * d).toInt(), (32 * d).toInt()).apply { marginEnd = (4 * d).toInt() })
+        topRow.addView(sendBtn, LinearLayout.LayoutParams((34 * d).toInt(), (32 * d).toInt()).apply { marginEnd = (4 * d).toInt() })
+        topRow.addView(closeBtn, LinearLayout.LayoutParams((28 * d).toInt(), (32 * d).toInt()))
+
+        val statusTv = TextView(this).apply {
+            textSize = 9.8f
+            setTextColor(0xBB9ED8FF.toInt())
+            text = "Type on keyboard • ✓ sends directly into game chat"
+            setPadding((2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
+        }
+        translatorStatusTv = statusTv
+
+        // Instant Urdu game callout chips (1-tap send mid-match!)
+        val calloutScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val calloutRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        GameTranslatorEngine.loadCallouts(this).forEach { phrase ->
+            calloutRow.addView(TextView(this).apply {
+                text = phrase
+                textSize = 12.5f
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (4 * d).toInt())
+                background = pillDrawable(0x44225599, 0x886FE8FF.toInt(), 11f)
+                setOnClickListener {
+                    currentInputConnection?.commitText("$phrase ", 1)
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (28 * d).toInt()).apply { marginEnd = (5 * d).toInt() })
+        }
+        calloutScroll.addView(calloutRow)
+        translatorCalloutsRow = calloutScroll
+
+        wrap.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wrap.addView(statusTv)
+        wrap.addView(calloutScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (3 * d).toInt() })
+        return wrap
+    }
+
+    private fun toggleTranslatorStrip() {
+        translatorOpen = !translatorOpen
+        translatorStrip?.visibility = if (translatorOpen) View.VISIBLE else View.GONE
+        if (translatorOpen) updateTranslatorUi()
+        invalidateTouchableRegion()
+    }
+
+    private fun updateTranslatorUi() {
+        translatorPairBtn?.text = translatorPair.label
+        translatorInputTv?.text = translatorBuffer.toString()
+        translatorOutputTv?.apply {
+            text = translatorOutput
+            textDirection = if (translatorPair.isRtlDst) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            gravity = if (translatorPair.isRtlDst) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
+        }
+    }
+
+    private fun scheduleTranslation(immediate: Boolean = false) {
+        translatorRunnable?.let { handler.removeCallbacks(it) }
+        val src = translatorBuffer.toString().trim()
+        if (src.isEmpty()) {
+            translatorOutput = ""
+            translatorStatusTv?.text = "Type on keyboard • ✓ sends directly into game chat"
+            updateTranslatorUi()
+            return
+        }
+        // Instant local offline lookup before debounced async call
+        GameTranslatorEngine.offlineInstant(src, translatorPair)?.let { hit ->
+            translatorOutput = hit
+            translatorStatusTv?.text = "⚡ Instant offline match • tap ✓ to send"
+            updateTranslatorUi()
+            return
+        }
+        val r = Runnable {
+            translatorStatusTv?.text = "Translating (${translatorPair.label})…"
+            GameTranslatorEngine.translateAsync(src, translatorPair) { out, tag ->
+                translatorOutput = out
+                translatorStatusTv?.text = when (tag) {
+                    "instant" -> "⚡ Instant offline • tap ✓ to send"
+                    "online" -> "✓ Live hybrid (${translatorPair.label}) • tap ✓ to send"
+                    "offline-ml" -> "✓ Offline ML Kit • tap ✓ to send"
+                    "offline-dict" -> "Offline phrasebook • download pack in app for full sentences"
+                    else -> "Offline • download Urdu pack in App → Features"
+                }
+                updateTranslatorUi()
+            }
+        }
+        translatorRunnable = r
+        handler.postDelayed(r, if (immediate) 0L else 260L)
+    }
+
+    private fun commitTranslatorResult() {
+        val out = translatorOutput.ifBlank { translatorBuffer.toString() }.trim()
+        if (out.isEmpty()) return
+        currentInputConnection?.commitText("$out ", 1)
+        translatorBuffer.clear()
+        translatorOutput = ""
+        updateTranslatorUi()
+    }
+
+    /** Workflow A: One-tap direct translation replacing current text in chat box (with ↩ Undo). */
+    private fun triggerDirectTranslate() {
+        val ic = currentInputConnection ?: run {
+            toggleTranslatorStrip(); return
+        }
+        val before = runCatching { ic.getTextBeforeCursor(160, 0)?.toString() ?: "" }.getOrDefault("")
+        val clean = before.trim()
+        if (clean.isEmpty()) {
+            // Game blocked getTextBeforeCursor() or field empty -> open guaranteed mini translator bar!
+            toggleTranslatorStrip()
+            return
+        }
+        val srcRaw = before.takeLastWhile { it != '\n' }
+        val target = srcRaw.trim()
+        if (target.isEmpty()) { toggleTranslatorStrip(); return }
+        GameTranslatorEngine.translateAsync(target, translatorPair) { translated, _ ->
+            if (translated.isNotBlank() && translated != target) {
+                val activeIc = currentInputConnection ?: return@translateAsync
+                activeIc.deleteSurroundingText(target.length, 0)
+                activeIc.commitText(translated, 1)
+                translatorUndoOrig = target
+                translatorUndoRepl = translated
+                Toast.makeText(this, "${translatorPair.label} ✓ (tap ↩ to undo)", Toast.LENGTH_SHORT).show()
+                rebuildToolbar()
+            }
+        }
+    }
 
     private fun applyThemeChrome() {
         val isSplit = isSplitLandscapeNow() && activePanel == ActivePanel.KEYS
@@ -933,6 +1195,23 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             Triple("🎨", "Color") {
                 switchPanel(if (activePanel == ActivePanel.THEME) ActivePanel.KEYS else ActivePanel.THEME)
             },
+            Triple(if (translatorUndoOrig != null) "↩" else "🌐", "Trans") {
+                if (translatorUndoOrig != null && translatorUndoRepl != null) {
+                    val ic = currentInputConnection
+                    val orig = translatorUndoOrig!!
+                    val repl = translatorUndoRepl!!
+                    if (ic != null) {
+                        ic.deleteSurroundingText(repl.length, 0)
+                        ic.commitText(orig, 1)
+                    }
+                    translatorUndoOrig = null
+                    translatorUndoRepl = null
+                    rebuildToolbar()
+                } else {
+                    toggleTranslatorStrip()
+                }
+            },
+            Triple(translatorPair.label, "TransGo") { triggerDirectTranslate() },
             Triple("📋", "Clip") {
                 switchPanel(if (activePanel == ActivePanel.CLIPBOARD) ActivePanel.KEYS else ActivePanel.CLIPBOARD)
             },
@@ -2331,6 +2610,12 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     // ---- KeyboardActionListener ----
 
     override fun onCommitText(text: String) {
+        if (translatorOpen) {
+            translatorBuffer.append(text)
+            scheduleTranslation()
+            updateTranslatorUi()
+            return
+        }
         val ic = currentInputConnection ?: return
         val now = System.currentTimeMillis()
 
@@ -2424,6 +2709,16 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onDeleteChar() {
+        if (translatorOpen) {
+            if (translatorBuffer.isNotEmpty()) {
+                val last = translatorBuffer.last()
+                val drop = if (translatorBuffer.length >= 2 && last.isLowSurrogate()) 2 else 1
+                translatorBuffer.delete(translatorBuffer.length - drop, translatorBuffer.length)
+                scheduleTranslation()
+                updateTranslatorUi()
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         // Instant Gboard-style Backspace undo right after an auto-correction or Hinglish conversion!
         val orig = lastAutoOrig
@@ -2464,6 +2759,14 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onDeleteWord() {
+        if (translatorOpen) {
+            val trimmed = translatorBuffer.toString().trimEnd().substringBeforeLast(' ', "")
+            translatorBuffer.clear()
+            translatorBuffer.append(trimmed)
+            scheduleTranslation()
+            updateTranslatorUi()
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
         if (before.isEmpty()) return
@@ -2480,6 +2783,10 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onEnter() {
+        if (translatorOpen) {
+            commitTranslatorResult()
+            return
+        }
         val ic = currentInputConnection ?: return
         if (currentWord.isNotEmpty() && settings.language == KeyboardLang.HINGLISH && !isPasswordField) {
             val raw = currentWord.toString()

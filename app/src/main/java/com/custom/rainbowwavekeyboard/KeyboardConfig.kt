@@ -172,7 +172,7 @@ enum class KeyColorMode(val label: String) {
 }
 
 enum class GlassPreset(val label: String, val subtitle: String) {
-    LIQUID_GLASS("Liquid Glass", "3D clear • Iridescent"),
+    LIQUID_GLASS("Liquid Glass", "Clear iOS 26 lens"),
     FROSTED_BLUR("Frosted", "Matte • Grain • Blur"),
     GLOSSY_CRYSTAL("Glossy Effect", "Wet shine • Mirror"),
     RAINBOW_WAVE_GLASS("Rainbow Glass", "Liquid rainbow tint"),
@@ -251,6 +251,9 @@ data class KeyboardSettings(
     // Complete animation controls (master OFF truly stops all loops)
     val animationsEnabled: Boolean = true,
     val animWaveRipple: Boolean = true,
+    val animLiquidWobble: Boolean = true,
+    val animWaterRipple: Boolean = true,
+    val waveStrength: Int = 80,
     val animSparkles: Boolean = true,
     val animBgMotion: Boolean = true,
     val animKeyPop: Boolean = true,
@@ -310,6 +313,9 @@ object KeyboardConfigStore {
     private const val K_GLOSS_INTENSITY = "gloss_intensity"
     private const val K_ANIM_MASTER = "anim_master"
     private const val K_ANIM_WAVE = "anim_wave"
+    private const val K_ANIM_LIQUID_WOBBLE = "anim_liquid_wobble"
+    private const val K_ANIM_WATER_RIPPLE = "anim_water_ripple"
+    private const val K_WAVE_STRENGTH = "wave_strength"
     private const val K_ANIM_SPARKLES = "anim_sparkles"
     private const val K_ANIM_BG = "anim_bg"
     private const val K_ANIM_KEY_POP = "anim_key_pop"
@@ -382,6 +388,9 @@ object KeyboardConfigStore {
             glossIntensity = p.getInt(K_GLOSS_INTENSITY, 80).coerceIn(0, 100),
             animationsEnabled = p.getBoolean(K_ANIM_MASTER, true),
             animWaveRipple = p.getBoolean(K_ANIM_WAVE, true),
+            animLiquidWobble = p.getBoolean(K_ANIM_LIQUID_WOBBLE, true),
+            animWaterRipple = p.getBoolean(K_ANIM_WATER_RIPPLE, true),
+            waveStrength = p.getInt(K_WAVE_STRENGTH, 80).coerceIn(0, 100),
             animSparkles = p.getBoolean(K_ANIM_SPARKLES, true),
             animBgMotion = p.getBoolean(K_ANIM_BG, true),
             animKeyPop = p.getBoolean(K_ANIM_KEY_POP, true),
@@ -433,6 +442,9 @@ object KeyboardConfigStore {
             .putInt(K_GLOSS_INTENSITY, s.glossIntensity)
             .putBoolean(K_ANIM_MASTER, s.animationsEnabled)
             .putBoolean(K_ANIM_WAVE, s.animWaveRipple)
+            .putBoolean(K_ANIM_LIQUID_WOBBLE, s.animLiquidWobble)
+            .putBoolean(K_ANIM_WATER_RIPPLE, s.animWaterRipple)
+            .putInt(K_WAVE_STRENGTH, s.waveStrength)
             .putBoolean(K_ANIM_SPARKLES, s.animSparkles)
             .putBoolean(K_ANIM_BG, s.animBgMotion)
             .putBoolean(K_ANIM_KEY_POP, s.animKeyPop)

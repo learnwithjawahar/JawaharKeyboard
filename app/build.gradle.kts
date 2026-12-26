@@ -20,8 +20,8 @@ android {
         applicationId = "com.custom.rainbowwavekeyboard"
         minSdk = 29
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.5.2"
+        versionCode = 11
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,6 +49,10 @@ android {
                 "src/main/keepRules/rules.keep"
             )
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            ndk {
+                // Strip emulator-only x86/x86_64 ML Kit libs (~34 MB saved); keep all real phones.
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
         }
     }
     compileOptions {
@@ -73,6 +77,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
+    implementation("com.google.mlkit:translate:17.0.3")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

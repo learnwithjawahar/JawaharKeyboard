@@ -304,7 +304,7 @@ private fun StudioScreen() {
                                 .background(
                                     Brush.linearGradient(
                                         when (settings.glassPreset) {
-                                            GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE6FF), Color(0xFFE8D8FF), Color(0xFFFFE2F4))
+                                            GlassPreset.LIQUID_GLASS -> listOf(Color(0xFF1F4B88), Color(0xFF2872A8), Color(0xFF425B88))
                                             GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFE8EDF3), Color(0xFFD5DCE6), Color(0xFFC4CFDE))
                                             GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF0E2958), Color(0xFF1D4E94), Color(0xFF091B3A))
                                             GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
@@ -321,7 +321,7 @@ private fun StudioScreen() {
                         }
                     )
             ) {
-                val previewLight = !isPreviewSplit && (settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR)
+                val previewLight = !isPreviewSplit && settings.glassPreset == GlassPreset.FROSTED_BLUR
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -426,14 +426,14 @@ private fun StudioScreen() {
                 GlassPreset.values().forEach { gp ->
                     val isSel = settings.glassPreset == gp
                     val cardColors = when (gp) {
-                        GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE8FF), Color(0xFFE7D6FF), Color(0xFFFFDDF2))
+                        GlassPreset.LIQUID_GLASS -> listOf(Color(0xFF3A7BD5), Color(0xFF6DD5FA), Color(0xFFBA68C8))
                         GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFEFF3F8), Color(0xFFCFD8E4))
                         GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF2E72D2), Color(0xFF0D2D6B))
                         GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFFFF4081), Color(0xFF00E5FF))
                         GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF283048), Color(0xFF0D1020))
                         GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF1E2440), Color(0xFF13172A))
                     }
-                    val cardLight = gp == GlassPreset.LIQUID_GLASS || gp == GlassPreset.FROSTED_BLUR
+                    val cardLight = gp == GlassPreset.FROSTED_BLUR
                     Column(
                         modifier = Modifier
                             .width(136.dp)
@@ -675,6 +675,15 @@ private fun ColorMakerTab(
             ToggleRow("Tap Wave / Ripple Effect", checked = settings.animWaveRipple) {
                 onUpdate(settings.copy(animWaveRipple = it))
             }
+            ToggleRow("Liquid Splash Wobble (Jelly)", "Underdamped spring squish on tap", settings.animLiquidWobble) {
+                onUpdate(settings.copy(animLiquidWobble = it))
+            }
+            ToggleRow("Water Ripple Wave (Shader)", "Refractive wave expanding from touch point", settings.animWaterRipple) {
+                onUpdate(settings.copy(animWaterRipple = it))
+            }
+            LabeledSlider("Wave / Wobble Strength", "${settings.waveStrength}%", settings.waveStrength.toFloat(), 0f..100f) {
+                onUpdate(settings.copy(waveStrength = it.roundToInt()))
+            }
             ToggleRow("Sparkle / Particle Effect", checked = settings.animSparkles) {
                 onUpdate(settings.copy(animSparkles = it))
             }
@@ -876,6 +885,28 @@ private fun FeaturesTab(
         ToggleRow("Number Row (1–0)", "Show dedicated digits row above QWERTY", settings.showNumberRow) {
             onUpdate(settings.copy(showNumberRow = it))
         }
+    }
+
+    SectionCard("Live Game Translator (EN / Hinglish → Urdu)") {
+        val tCtx = androidx.compose.ui.platform.LocalContext.current
+        var packStatus by remember { mutableStateOf("Tap below for ~20ms offline Urdu pack (~30 MB)") }
+        var pairState by remember { mutableStateOf(GameTranslatorEngine.loadPair(tCtx)) }
+        Text("Default Language Pair", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
+        ChipStrip(TranslatePair.values().map { it.label to it }, pairState) { p ->
+            pairState = p
+            GameTranslatorEngine.savePair(tCtx, p)
+        }
+        Button(
+            onClick = {
+                GameTranslatorEngine.downloadModelPack(pairState) { msg ->
+                    packStatus = msg
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0091EA))
+        ) {
+            Text("Download ${pairState.label} Offline Pack", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        Text(packStatus, color = Color(0xFF80DEEA), fontSize = 11.sp)
     }
 
     SectionCard("Gboard Smart Typing (20k EN + 12k HI)") {

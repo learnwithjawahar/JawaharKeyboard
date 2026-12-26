@@ -17,3 +17,8 @@
     public static int v(...);
     public static int i(...);
 }
+
+# Keep ML Kit on-device translation reflection/JNI entrypoints under R8
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**

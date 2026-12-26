@@ -31,11 +31,14 @@ data class KeyHitbox(
 data class AnimationState(
     val isMasterOn: Boolean,
     val waveRippleActive: Boolean,
+    val liquidWobbleActive: Boolean,
+    val waterRippleActive: Boolean,
     val sparklesActive: Boolean,
     val bgMotionActive: Boolean,
     val keyPopActive: Boolean,
     val effectiveSpeed: Float,
-    val effectiveIntensity: Float
+    val effectiveIntensity: Float,
+    val effectiveWaveStrength: Float
 ) {
     fun needsFrameLoop(hasTransientEffects: Boolean): Boolean =
         isMasterOn && (bgMotionActive || hasTransientEffects)
@@ -44,17 +47,21 @@ data class AnimationState(
         fun from(settings: KeyboardSettings): AnimationState {
             val master = settings.animationsEnabled
             val intensity = if (master) (settings.animIntensity / 100f).coerceIn(0f, 1f) else 0f
-            val speed = if (master && settings.animBgMotion && intensity > 0.01f) {
+            val waveStr = if (master) (settings.waveStrength / 100f).coerceIn(0f, 1f) * intensity else 0f
+            val speed = if (master && (settings.animBgMotion || settings.animWaterRipple || settings.animWaveRipple) && intensity > 0.01f) {
                 settings.animSpeed.coerceIn(0.25f, 2.0f)
             } else 0f
             return AnimationState(
                 isMasterOn = master,
                 waveRippleActive = master && settings.animWaveRipple && intensity > 0.01f,
+                liquidWobbleActive = master && settings.animLiquidWobble && intensity > 0.01f,
+                waterRippleActive = master && settings.animWaterRipple && waveStr > 0.01f,
                 sparklesActive = master && settings.animSparkles && intensity > 0.01f,
                 bgMotionActive = master && settings.animBgMotion && speed > 0.01f && intensity > 0.01f,
                 keyPopActive = master && settings.animKeyPop,
                 effectiveSpeed = speed,
-                effectiveIntensity = intensity
+                effectiveIntensity = intensity,
+                effectiveWaveStrength = waveStr
             )
         }
     }

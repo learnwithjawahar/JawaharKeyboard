@@ -342,6 +342,44 @@ class KeyboardEnginesTest {
     }
 
     @Test
+    fun liquidGlassPhysicsAndGameTranslatorWork() {
+        // Master OFF guarantees zero jelly wobble, zero shader wave ripple, zero frame loops.
+        val off = AnimationState.from(
+            KeyboardSettings(
+                animationsEnabled = false,
+                animLiquidWobble = true,
+                animWaterRipple = true,
+                waveStrength = 100
+            )
+        )
+        assertTrue(!off.liquidWobbleActive)
+        assertTrue(!off.waterRippleActive)
+        assertEquals(0f, off.effectiveWaveStrength, 0.001f)
+        assertEquals(1f to 1f, LiquidGlassPhysics.jellyScale(0.05f, enabled = false, strength = 1f))
+
+        // Enabled jelly wobble squishes/rebounds cleanly and settles to (1,1) after ~0.28s.
+        val (sx0, sy0) = LiquidGlassPhysics.jellyScale(0.0f, enabled = true, strength = 1f)
+        assertTrue(sx0 > 1.0f && sy0 < 1.0f)
+        assertEquals(1f to 1f, LiquidGlassPhysics.jellyScale(0.32f, enabled = true, strength = 1f))
+        assertTrue(LiquidGlassPhysics.rippleRadiusFrac(0.25f, 1.0f) in 0.2f..0.7f)
+
+        // Instant offline Hinglish/English -> Urdu gaming translator & JSON parser.
+        assertEquals("بھائی ریوائیو دو", GameTranslatorEngine.offlineInstant("bhai revive do", TranslatePair.EN_UR))
+        assertEquals("آگے دشمن ہے", GameTranslatorEngine.offlineInstant("aage enemy hai", TranslatePair.EN_UR))
+        assertEquals("بائیں طرف سے کور دو", GameTranslatorEngine.offlineInstant("cover left", TranslatePair.EN_UR))
+        assertTrue(TranslatePair.EN_UR.isRtlDst)
+        assertTrue(!TranslatePair.UR_EN.isRtlDst)
+        assertEquals(
+            "میرا انتظار کرو",
+            GameTranslatorEngine.parseTranslateJson("""[[["میرا انتظار کرو","wait for me",null,null,1]],null,"en"]""")
+        )
+        // Offline word-by-word fallback handles mixed Roman Hinglish gracefully.
+        val mixed = GameTranslatorEngine.offlineWordFallback("bhai hurry cover", TranslatePair.EN_UR)
+        assertTrue(mixed.contains("بھائی") && mixed.contains("کور"))
+        assertTrue(GameTranslatorEngine.defaultUrduCallouts.contains("ریوائیو دو"))
+    }
+
+    @Test
     fun bottomRowBackspaceAndLiquidGlassThemesVerified() {
         // Bottom row must contain ONLY [?123], [, (long-press Emoji)], [Wide+Tall SPACE], [Enter]
         assertEquals(listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER"), KeyboardGeometry.bottomRowTokens)

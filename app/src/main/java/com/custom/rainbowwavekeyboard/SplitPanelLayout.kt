@@ -571,35 +571,31 @@ class FloatingPanelFrame(
     }
 
     fun styleForPreset(preset: GlassPreset) {
-        val light = preset == GlassPreset.LIQUID_GLASS || preset == GlassPreset.FROSTED_BLUR
+        val light = preset == GlassPreset.FROSTED_BLUR
         val isLiquid = preset == GlassPreset.LIQUID_GLASS
         val isGlossy = preset == GlassPreset.GLOSSY_CRYSTAL
         val pillFill = when {
-            isLiquid -> if (side == FloatingSide.LEFT) 0xB8B8A4FF.toInt() else 0x78E8F4FF
+            isLiquid -> if (side == FloatingSide.LEFT) 0x38FFFFFF else 0x26FFFFFF
             light -> if (side == FloatingSide.LEFT) 0xD8607899.toInt() else 0xC4F5F7FA.toInt()
             isGlossy -> if (side == FloatingSide.LEFT) 0xEE0F7DD6.toInt() else 0xCC0D2347.toInt()
             else -> if (side == FloatingSide.LEFT) 0xBB1976D2.toInt() else 0x88121B33.toInt()
         }
-        val pillStroke = if (isLiquid) 0xDDFFFFFF.toInt() else if (isGlossy && side == FloatingSide.LEFT) 0xAA68CFFF.toInt() else 0x55FFFFFF
-        val fg = when {
-            light && !isLiquid && side == FloatingSide.LEFT -> Color.WHITE
-            light -> 0xFF1E3D63.toInt()
-            else -> Color.WHITE
-        }
+        val pillStroke = if (isLiquid) 0xCCFFFFFF.toInt() else if (isGlossy && side == FloatingSide.LEFT) 0xAA68CFFF.toInt() else 0x55FFFFFF
+        val fg = if (light && side == FloatingSide.RIGHT) 0xFF222C3D.toInt() else Color.WHITE
 
         menuBtn?.apply {
-            setTextColor(if (light) 0xFF1E3D63.toInt() else Color.WHITE)
+            setTextColor(fg)
             background = GradientDrawable().apply {
                 cornerRadius = 14f * d
-                setColor(if (isLiquid) 0x78E8F4FF else if (light) 0xC4F5F7FA.toInt() else 0xB80E2142.toInt())
+                setColor(if (isLiquid) 0x2EFFFFFF else if (light) 0xC4F5F7FA.toInt() else 0xB80E2142.toInt())
                 setStroke((0.9f * d).toInt().coerceAtLeast(1), pillStroke)
             }
         }
         dragHandle.apply {
-            setTextColor(if (light) 0xFF1E3D63.toInt() else 0xAAFFFFFF.toInt())
+            setTextColor(fg)
             background = GradientDrawable().apply {
                 cornerRadius = 9f * d
-                setColor(if (isLiquid) 0x55D8EAFF else 0x33142C54)
+                setColor(if (isLiquid) 0x28FFFFFF else 0x33142C54)
             }
         }
         suggestionChip.apply {
@@ -609,12 +605,16 @@ class FloatingPanelFrame(
         headerBar.background = GradientDrawable().apply {
             setColor(
                 when {
-                    isLiquid -> 0x44CBE6FF
+                    isLiquid -> 0x1AFFFFFF
                     light -> 0x88EAEFF5.toInt()
                     isGlossy -> 0xB80D1B33.toInt()
                     else -> 0x880E1528.toInt()
                 }
             )
+        }
+        background = GradientDrawable().apply {
+            cornerRadius = 15f * d
+            setColor(if (isLiquid) 0x0AFFFFFF else 0x18000000)
         }
     }
 }
