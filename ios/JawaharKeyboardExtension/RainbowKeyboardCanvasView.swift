@@ -568,19 +568,45 @@ final class RainbowKeyboardCanvasView: UIView {
         let now = CACurrentMediaTime()
         let palette = settings.activePalette
 
-        // 1. Translucent tint letting native iOS 26 UIGlassEffect / UIBlurEffect shine cleanly underneath!
+        // 1. Distinct translucent backdrop per theme (letting native iOS 26 UIGlassEffect / UIBlurEffect shine underneath)
         let op = max(0.15, min(0.90, CGFloat(settings.glassOpacity) / 100.0))
-        let bgColor: UIColor
         switch settings.glassPreset {
-        case .cleanMinimal: bgColor = UIColor.fromHex(0x111422, alpha: 0.92)
-        case .midnightDarkGlass: bgColor = UIColor.fromHex(0x101526, alpha: 0.36 + op * 0.48)
-        case .frostedBlur: bgColor = UIColor.fromHex(0xCFE0F8, alpha: 0.22 + op * 0.36)
-        case .glossyCrystal: bgColor = UIColor.fromHex(0xE8F1FF, alpha: 0.12 + op * 0.26)
-        case .rainbowWaveGlass: bgColor = UIColor.fromHex(settings.theme.bgBaseHex, alpha: 0.22 + op * 0.38)
-        case .liquidGlass: bgColor = UIColor.fromHex(0xDCEBFF, alpha: 0.16 + op * 0.32)
+        case .liquidGlass:
+            let bgGrad = [UIColor.fromHex(0xCDE5FF, alpha: 0.20 + op * 0.28).cgColor,
+                          UIColor.fromHex(0xE3D8FF, alpha: 0.16 + op * 0.26).cgColor,
+                          UIColor.fromHex(0xFFE1F3, alpha: 0.20 + op * 0.28).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 0.5, 1]) {
+                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: w, y: h), options: [])
+            }
+            // Outer thick 3D molded quartz bezel frame
+            let outer = UIBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 14)
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.86).cgColor)
+            ctx.setLineWidth(2.0); ctx.addPath(outer.cgPath); ctx.strokePath()
+            let inner = UIBezierPath(roundedRect: bounds.insetBy(dx: 3.6, dy: 3.6), cornerRadius: 12)
+            ctx.setStrokeColor(UIColor.fromHex(0x4A72A8, alpha: 0.24).cgColor)
+            ctx.setLineWidth(1.1); ctx.addPath(inner.cgPath); ctx.strokePath()
+        case .frostedBlur:
+            let bgGrad = [UIColor.fromHex(0xEEF2F7, alpha: 0.44 + op * 0.40).cgColor,
+                          UIColor.fromHex(0xCBD5E3, alpha: 0.44 + op * 0.40).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [])
+            }
+        case .glossyCrystal:
+            let bgGrad = [UIColor.fromHex(0x1A4380, alpha: 0.42 + op * 0.40).cgColor,
+                          UIColor.fromHex(0x0C224A, alpha: 0.46 + op * 0.40).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [])
+            }
+        case .midnightDarkGlass:
+            ctx.setFillColor(UIColor.fromHex(0x101526, alpha: 0.36 + op * 0.48).cgColor)
+            ctx.fill(bounds)
+        case .rainbowWaveGlass:
+            ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex, alpha: 0.22 + op * 0.38).cgColor)
+            ctx.fill(bounds)
+        case .cleanMinimal:
+            ctx.setFillColor(UIColor.fromHex(0x111422, alpha: 0.92).cgColor)
+            ctx.fill(bounds)
         }
-        ctx.setFillColor(bgColor.cgColor)
-        ctx.fill(bounds)
         if settings.glassPreset == .rainbowWaveGlass && settings.animationsEnabled && settings.animBgMotion {
             drawAtmosphere(ctx, w: w, h: h, palette: palette)
         }
@@ -764,50 +790,116 @@ final class RainbowKeyboardCanvasView: UIView {
             ctx.setLineWidth(0.75)
             ctx.addPath(path.cgPath); ctx.strokePath()
             textColor = .white
-        } else if settings.glassPreset != .rainbowWaveGlass {
-            // Native Apple iOS Liquid Glass / Frosted Blur / Glossy Crystal / Midnight Dark Glass keycaps!
-            let isDarkGlass = settings.glassPreset == .midnightDarkGlass
-            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: r)
-            ctx.setFillColor(UIColor.black.withAlphaComponent(0.28).cgColor)
+        } else if settings.glassPreset == .liquidGlass {
+            // 3D clear molded Liquid Glass pill (ultra-clear body, double-bevel extruded wall, lavender Enter pill)
+            let pillR = min(r + 4.5, min(k.rect.width, k.rect.height) * 0.48)
+            let pPath = UIBezierPath(roundedRect: k.rect, cornerRadius: pillR)
+            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: pillR)
+            ctx.setFillColor(UIColor.fromHex(isActionKey ? 0x9A6EFF : 0x4A6FA8, alpha: isActionKey ? 0.28 : 0.18).cgColor)
             ctx.addPath(lip.cgPath); ctx.fillPath()
 
-            let topC: UIColor
-            let botC: UIColor
+            let gradColors: CFArray
             if isActionKey {
-                topC = UIColor.fromHex(isDarkGlass ? 0x3E68E6 : 0x3D9BFF, alpha: 0.68 + glassOp * 0.26)
-                botC = UIColor.fromHex(isDarkGlass ? 0x213C9E : 0x1766E0, alpha: 0.76 + glassOp * 0.20)
-            } else if isDarkGlass {
-                topC = UIColor.fromHex(isMutedSpecial ? 0x1E2438 : 0x313954, alpha: 0.44 + glassOp * 0.46)
-                botC = UIColor.fromHex(isMutedSpecial ? 0x121626 : 0x1E253A, alpha: 0.52 + glassOp * 0.42)
-            } else if settings.glassPreset == .frostedBlur {
-                topC = UIColor.fromHex(isMutedSpecial ? 0x9EB0CC : 0xF2F6FF, alpha: 0.46 + glassOp * 0.46)
-                botC = UIColor.fromHex(isMutedSpecial ? 0x7B8FAF : 0xD0DBEE, alpha: 0.42 + glassOp * 0.44)
-            } else if settings.glassPreset == .glossyCrystal {
-                topC = UIColor.white.withAlphaComponent(0.28 + glassOp * 0.46)
-                botC = UIColor.fromHex(0xCAD8F0, alpha: 0.20 + glassOp * 0.42)
+                let a = min(0.93, 0.57 + glassOp * 0.34)
+                gradColors = [UIColor.fromHex(0x9AB4FF, alpha: a).cgColor, UIColor.fromHex(0xC89EFF, alpha: a).cgColor, UIColor.fromHex(0xE7AEFF, alpha: a - 0.04).cgColor] as CFArray
             } else {
-                topC = UIColor.fromHex(isMutedSpecial ? 0xBCCCE6 : 0xF7FAFF, alpha: min(0.94, 0.38 + glassOp * 0.46 + (isPressed ? 0.16 : 0)))
-                botC = UIColor.fromHex(isMutedSpecial ? 0x8599BC : 0xD6E3F7, alpha: min(0.90, 0.29 + glassOp * 0.42 + (isPressed ? 0.10 : 0)))
+                let a = min(0.58, (isMutedSpecial ? 0.17 : 0.12) + glassOp * 0.21 + (isPressed ? 0.22 : 0))
+                let c0 = UIColor.fromHex(isPressed ? 0xCDE0FF : (isMutedSpecial ? 0xD9E8FF : 0xF2F9FF), alpha: a + 0.08).cgColor
+                let c1 = UIColor.fromHex(isPressed ? 0xD8C4FF : 0xDCEBFF, alpha: a).cgColor
+                let c2 = UIColor.fromHex(isMutedSpecial ? 0xCFE0F8 : 0xF1E6FF, alpha: a + 0.05).cgColor
+                gradColors = [c0, c1, c2] as CFArray
             }
             ctx.saveGState()
-            ctx.addPath(path.cgPath); ctx.clip()
-            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topC.cgColor, botC.cgColor] as CFArray, locations: [0, 1]) {
-                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+            ctx.addPath(pPath.cgPath); ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradColors, locations: [0, 0.52, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: k.rect.minX, y: k.rect.minY), end: CGPoint(x: k.rect.maxX, y: k.rect.maxY), options: [])
             }
-            // Curved top specular sheen (38-48% scaled by glossIntensity)
             if gloss > 0.04 {
-                let sheenH = k.rect.height * (settings.glassPreset == .glossyCrystal ? 0.48 : 0.39)
-                let topA = (isPressed ? 0.78 : (settings.glassPreset == .glossyCrystal ? 0.72 : 0.56)) * gloss
-                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent(topA).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
+                let sheenH = k.rect.height * 0.34
+                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent((isActionKey ? 0.54 : 0.46) * gloss).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
                     ctx.drawLinearGradient(sg, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.minY + sheenH), options: [])
                 }
             }
             ctx.restoreGState()
 
-            ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.96 : (isDarkGlass ? 0.46 : 0.74) * (0.45 + 0.55 * gloss)).cgColor)
-            ctx.setLineWidth(isPressed ? 1.3 : 0.88)
+            // Outer white-cyan iridescent rim + inner recessed glass bevel wall
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.76 + 0.22 * gloss).cgColor)
+            ctx.setLineWidth(isPressed ? 1.5 : 1.15)
+            ctx.addPath(pPath.cgPath); ctx.strokePath()
+            let inner1 = UIBezierPath(roundedRect: k.rect.insetBy(dx: 1.5, dy: 1.5), cornerRadius: max(3, pillR - 1.5))
+            ctx.setStrokeColor(UIColor.fromHex(isActionKey ? 0x6B52B8 : 0x567CB2, alpha: 0.28 + 0.16 * gloss).cgColor)
+            ctx.setLineWidth(0.85)
+            ctx.addPath(inner1.cgPath); ctx.strokePath()
+            let inner2 = UIBezierPath(roundedRect: k.rect.insetBy(dx: 2.7, dy: 2.7), cornerRadius: max(2.5, pillR - 2.7))
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.42 * (0.45 + 0.55 * gloss)).cgColor)
+            ctx.setLineWidth(0.6)
+            ctx.addPath(inner2.cgPath); ctx.strokePath()
+            textColor = isActionKey ? .white : UIColor.fromHex(0x1E3D63)
+        } else if settings.glassPreset == .frostedBlur {
+            // Matte sandblasted Frosted Glass: dense velvety diffusion, zero glossy top streak!
+            let fr = min(r, min(k.rect.width, k.rect.height) * 0.34)
+            let fPath = UIBezierPath(roundedRect: k.rect, cornerRadius: fr)
+            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 1.4), cornerRadius: fr)
+            ctx.setFillColor(UIColor.fromHex(0x2B3A52, alpha: 0.15).cgColor)
+            ctx.addPath(lip.cgPath); ctx.fillPath()
+            let fa = min(0.92, (isMutedSpecial ? 0.56 : 0.65) + glassOp * 0.26)
+            let topC = isActionKey ? UIColor.fromHex(0x607899, alpha: 0.85) : UIColor.fromHex(isPressed ? 0xFFFFFF : (isMutedSpecial ? 0xD9E1EB : 0xF5F7FA), alpha: fa)
+            let botC = isActionKey ? UIColor.fromHex(0x4A6182, alpha: 0.88) : UIColor.fromHex(isPressed ? 0xE6ECF5 : (isMutedSpecial ? 0xCDD6E3 : 0xE6ECF3), alpha: fa)
+            ctx.saveGState(); ctx.addPath(fPath.cgPath); ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topC.cgColor, botC.cgColor] as CFArray, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+            }
+            ctx.restoreGState()
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.68 : 0.40).cgColor)
+            ctx.setLineWidth(0.8)
+            ctx.addPath(fPath.cgPath); ctx.strokePath()
+            textColor = isActionKey ? .white : UIColor.fromHex(0x222C3D)
+        } else if settings.glassPreset == .glossyCrystal {
+            // High-shine wet sapphire lacquer Glossy Effect: hard-edged curved mirror reflection dome!
+            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.6), cornerRadius: r)
+            ctx.setFillColor(UIColor.fromHex(0x000818, alpha: 0.50).cgColor)
+            ctx.addPath(lip.cgPath); ctx.fillPath()
+            let a = min(0.96, 0.66 + glassOp * 0.30)
+            let topC = isActionKey ? UIColor.fromHex(0x1EE2FF, alpha: a) : UIColor.fromHex(isPressed ? 0x4CA4FF : (isMutedSpecial ? 0x1C3A6E : 0x3372CC), alpha: a)
+            let botC = isActionKey ? UIColor.fromHex(0x006EFF, alpha: a) : UIColor.fromHex(isPressed ? 0x1C56BF : (isMutedSpecial ? 0x0B1C3D : 0x10326E), alpha: a)
+            ctx.saveGState(); ctx.addPath(path.cgPath); ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topC.cgColor, botC.cgColor] as CFArray, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+            }
+            if gloss > 0.04 {
+                let splitY = k.rect.minY + k.rect.height * 0.47
+                let dome = UIBezierPath()
+                dome.move(to: CGPoint(x: k.rect.minX - 2, y: k.rect.minY - 2))
+                dome.addLine(to: CGPoint(x: k.rect.maxX + 2, y: k.rect.minY - 2))
+                dome.addLine(to: CGPoint(x: k.rect.maxX + 2, y: splitY - 2))
+                dome.addQuadCurve(to: CGPoint(x: k.rect.minX - 2, y: splitY - 2), controlPoint: CGPoint(x: k.rect.midX, y: splitY + 4.5))
+                dome.close()
+                ctx.saveGState(); ctx.addPath(dome.cgPath); ctx.clip()
+                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent(0.86 * gloss).cgColor, UIColor.white.withAlphaComponent(0.28 * gloss).cgColor] as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(sg, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: splitY), options: [])
+                }
+                ctx.restoreGState()
+            }
+            ctx.restoreGState()
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.75 + 0.22 * gloss).cgColor)
+            ctx.setLineWidth(isPressed ? 1.4 : 1.05)
             ctx.addPath(path.cgPath); ctx.strokePath()
-            textColor = (isActionKey || isDarkGlass) ? .white : UIColor.fromHex(0x0E1324)
+            textColor = .white
+        } else if settings.glassPreset == .midnightDarkGlass {
+            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: r)
+            ctx.setFillColor(UIColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.addPath(lip.cgPath); ctx.fillPath()
+            let topC = isActionKey ? UIColor.fromHex(0x3E68E6, alpha: 0.72 + glassOp * 0.22) : UIColor.fromHex(isMutedSpecial ? 0x1E2438 : 0x313954, alpha: 0.48 + glassOp * 0.44)
+            let botC = isActionKey ? UIColor.fromHex(0x213C9E, alpha: 0.78 + glassOp * 0.18) : UIColor.fromHex(isMutedSpecial ? 0x121626 : 0x1E253A, alpha: 0.56 + glassOp * 0.40)
+            ctx.saveGState(); ctx.addPath(path.cgPath); ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topC.cgColor, botC.cgColor] as CFArray, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+            }
+            ctx.restoreGState()
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.46 * (0.45 + 0.55 * gloss)).cgColor)
+            ctx.setLineWidth(0.9)
+            ctx.addPath(path.cgPath); ctx.strokePath()
+            textColor = .white
         } else {
             switch settings.keyColorMode {
             case .distinctFill:

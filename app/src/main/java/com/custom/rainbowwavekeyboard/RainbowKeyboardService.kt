@@ -378,15 +378,27 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val blurNorm = (settings.blurStrength / 100f).coerceIn(0f, 1f)
         val radius = blurNorm * 40f
 
-        bv.background = when {
-            isRainbow -> GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
-            settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS -> GradientDrawable(
+        bv.background = when (settings.glassPreset) {
+            GlassPreset.RAINBOW_WAVE_GLASS -> GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
+            GlassPreset.MIDNIGHT_DARK_GLASS -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0x881A2238.toInt(), 0x770E1322.toInt(), 0x991C2742.toInt())
             )
-            else -> GradientDrawable(
+            GlassPreset.LIQUID_GLASS -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0x55DCEBFF, 0x337EA2D6, 0x44C8DCF8)
+                intArrayOf(0x70CBE6FF, 0x60E4D8FF.toInt(), 0x70FFE1F3.toInt())
+            )
+            GlassPreset.FROSTED_BLUR -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0x98EEF2F7.toInt(), 0x8CE2E8F0.toInt(), 0x98D2DCE8.toInt())
+            )
+            GlassPreset.GLOSSY_CRYSTAL -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0x99194480.toInt(), 0x990A1F42.toInt(), 0x99143973.toInt())
+            )
+            GlassPreset.CLEAN_MINIMAL -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xEE141726.toInt(), 0xEE0E111E.toInt())
             )
         }
 
@@ -417,19 +429,26 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }
     }
 
+    private fun isLightGlass(): Boolean =
+        settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR
+
     private fun applyThemeChrome() {
         val topTint = when (settings.glassPreset) {
             GlassPreset.CLEAN_MINIMAL -> 0xEE111422.toInt()
             GlassPreset.MIDNIGHT_DARK_GLASS -> 0x66121726
             GlassPreset.RAINBOW_WAVE_GLASS -> 0x44121528
-            else -> 0x30DCEBFF
+            GlassPreset.LIQUID_GLASS -> 0x44D2E8FF
+            GlassPreset.FROSTED_BLUR -> 0x80EAEFF5.toInt()
+            GlassPreset.GLOSSY_CRYSTAL -> 0x880D244B.toInt()
         }
         rootContainer?.setBackgroundColor(topTint)
         footerBar?.setBackgroundColor(Color.TRANSPARENT)
-        topGlowDivider?.background = if (settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS) {
-            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
-        } else {
-            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x28FFFFFF, 0x99FFFFFF.toInt(), 0x28FFFFFF))
+        topGlowDivider?.background = when (settings.glassPreset) {
+            GlassPreset.RAINBOW_WAVE_GLASS -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
+            GlassPreset.LIQUID_GLASS -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x66A8E4FF, 0xDDFFFFFF.toInt(), 0x88E5B8FF.toInt()))
+            GlassPreset.GLOSSY_CRYSTAL -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x3320D8FF, 0xCCFFFFFF.toInt(), 0x3320D8FF))
+            GlassPreset.FROSTED_BLUR -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x3394A4BC, 0x77FFFFFF, 0x3394A4BC))
+            else -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x28FFFFFF, 0x99FFFFFF.toInt(), 0x28FFFFFF))
         }
         applyBackdropBlur()
         applyFooterRainbowShader()
@@ -548,16 +567,17 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 (tag == "Quick" && activePanel == ActivePanel.QUICK_SETTINGS) ||
                 (tag == "Lang" && settings.language != KeyboardLang.ENGLISH)
 
+            val light = isLightGlass()
             val chip = TextView(this).apply {
                 text = label
                 textSize = if (label.length >= 3) 10.8f else 14f
                 gravity = Gravity.CENTER
-                setTextColor(if (active) RainbowColorEngine.contrastTextColor(accent) else Color.WHITE)
+                setTextColor(if (active) RainbowColorEngine.contrastTextColor(accent) else if (light) 0xFF1E3D63.toInt() else Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (4 * d).toInt())
                 background = pillDrawable(
-                    fill = if (active) accent else 0xFF12152B.toInt(),
-                    stroke = RainbowColorEngine.withAlpha(accent, if (active) 255 else 175),
+                    fill = if (active) accent else if (light) 0x90FFFFFF.toInt() else 0xFF12152B.toInt(),
+                    stroke = if (active) RainbowColorEngine.withAlpha(accent, 255) else if (light) 0xB8FFFFFF.toInt() else RainbowColorEngine.withAlpha(accent, 175),
                     radiusDp = 16f
                 )
                 setOnClickListener { onClick() }
@@ -696,12 +716,19 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         sRow.visibility = View.VISIBLE
         sRow.removeAllViews()
 
+        val light = isLightGlass()
+        val isLiquid = settings.glassPreset == GlassPreset.LIQUID_GLASS
+        val isGlossy = settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL
         val toolsBtn = TextView(this).apply {
             text = "⊞"
             textSize = 17f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = pillDrawable(0x33FFFFFF, 0x55FFFFFF, 14f)
+            setTextColor(if (light) 0xFF1E3D63.toInt() else Color.WHITE)
+            background = pillDrawable(
+                fill = if (isLiquid) 0x70E8F4FF else if (light) 0xB8F5F7FA.toInt() else if (isGlossy) 0x991C4280.toInt() else 0x33FFFFFF,
+                stroke = if (isLiquid) 0xDDFFFFFF.toInt() else if (light) 0x66FFFFFF else 0x55FFFFFF,
+                radiusDp = 14f
+            )
             setOnClickListener {
                 showingToolsOverride = true
                 refreshSuggestionsBar()
@@ -758,12 +785,26 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 typeface = if (isFirst) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(Color.WHITE)
-                background = pillDrawable(
-                    fill = if (isFirst) RainbowColorEngine.withAlpha(accent, 118) else 0x24FFFFFF,
-                    stroke = RainbowColorEngine.withAlpha(accent, if (isFirst) 235 else 115),
-                    radiusDp = 12f
-                )
+                val fillCol = when {
+                    isLiquid -> if (isFirst) 0xA8C8B4FF.toInt() else 0x66EDF6FF
+                    light -> if (isFirst) 0xD8607899.toInt() else 0xCCF5F7FA.toInt()
+                    isGlossy -> if (isFirst) 0xB80098FF.toInt() else 0x88143875.toInt()
+                    else -> if (isFirst) RainbowColorEngine.withAlpha(accent, 118) else 0x24FFFFFF
+                }
+                val strokeCol = when {
+                    isLiquid -> if (isFirst) 0xEEFFFFFF.toInt() else 0xAAFFFFFF.toInt()
+                    light -> 0x77FFFFFF
+                    isGlossy -> if (isFirst) 0xDD7CEAFF.toInt() else 0x88A8E4FF.toInt()
+                    else -> RainbowColorEngine.withAlpha(accent, if (isFirst) 235 else 115)
+                }
+                val txtCol = when {
+                    light && !isLiquid && isFirst -> Color.WHITE
+                    isLiquid -> 0xFF1E3D63.toInt()
+                    light -> 0xFF222C3D.toInt()
+                    else -> Color.WHITE
+                }
+                setTextColor(txtCol)
+                background = pillDrawable(fill = fillCol, stroke = strokeCol, radiusDp = 12f)
                 setOnClickListener { acceptSuggestion(sug) }
             }
             sRow.addView(tv, LinearLayout.LayoutParams(0, (40 * d).toInt(), 1f).apply {

@@ -295,17 +295,23 @@ private fun StudioScreen() {
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.linearGradient(
-                            if (settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS) {
-                                listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
-                            } else if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) {
-                                listOf(Color(0xFF121528), Color(0xFF121528))
-                            } else {
-                                listOf(Color(0xFF3E63A6), Color(0xFF7B4CA8), Color(0xFF1F7FA3))
+                            when (settings.glassPreset) {
+                                GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE6FF), Color(0xFFE8D8FF), Color(0xFFFFE2F4))
+                                GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFE8EDF3), Color(0xFFD5DCE6), Color(0xFFC4CFDE))
+                                GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF0E2958), Color(0xFF1D4E94), Color(0xFF091B3A))
+                                GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
+                                GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF121528), Color(0xFF121528))
+                                GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFF3E63A6), Color(0xFF7B4CA8), Color(0xFF1F7FA3))
                             }
                         )
                     )
-                    .border(1.2.dp, Color(0xAAFFFFFF), RoundedCornerShape(18.dp))
+                    .border(
+                        if (settings.glassPreset == GlassPreset.LIQUID_GLASS) 2.dp else 1.2.dp,
+                        if (settings.glassPreset == GlassPreset.FROSTED_BLUR) Color(0x88FFFFFF) else Color(0xCCFFFFFF),
+                        RoundedCornerShape(18.dp)
+                    )
             ) {
+                val previewLight = settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,7 +320,11 @@ private fun StudioScreen() {
                 ) {
                     Text(
                         text = previewText.ifEmpty { "Tap keys below to preview…" },
-                        color = if (previewText.isEmpty()) Color(0xFF6F7998) else Color.White,
+                        color = if (previewLight) {
+                            if (previewText.isEmpty()) Color(0xAA1E3D63) else Color(0xFF1E3D63)
+                        } else {
+                            if (previewText.isEmpty()) Color(0xFFB8C6E6) else Color.White
+                        },
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -322,7 +332,7 @@ private fun StudioScreen() {
                     )
                     Text(
                         text = "Reset",
-                        color = Color(0xFF80DEEA),
+                        color = if (previewLight) Color(0xFF235199) else Color(0xFF80DEEA),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
@@ -421,32 +431,33 @@ private fun StudioScreen() {
                 GlassPreset.values().forEach { gp ->
                     val isSel = settings.glassPreset == gp
                     val cardColors = when (gp) {
-                        GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFDCEBFF), Color(0xFF7A9FD8))
-                        GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFEAF1FF), Color(0xFF9FB4D6))
-                        GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFFFFFFFF), Color(0xFF83B1F2))
+                        GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE8FF), Color(0xFFE7D6FF), Color(0xFFFFDDF2))
+                        GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFEFF3F8), Color(0xFFCFD8E4))
+                        GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF2E72D2), Color(0xFF0D2D6B))
                         GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFFFF4081), Color(0xFF00E5FF))
                         GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF283048), Color(0xFF0D1020))
                         GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF1E2440), Color(0xFF13172A))
                     }
+                    val cardLight = gp == GlassPreset.LIQUID_GLASS || gp == GlassPreset.FROSTED_BLUR
                     Column(
                         modifier = Modifier
-                            .width(122.dp)
+                            .width(136.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Brush.linearGradient(cardColors))
-                            .border(if (isSel) 2.2.dp else 1.dp, if (isSel) Color.White else Color(0x55FFFFFF), RoundedCornerShape(14.dp))
+                            .border(if (isSel) 2.2.dp else 1.dp, if (isSel) Color.White else Color(0x66FFFFFF), RoundedCornerShape(14.dp))
                             .clickable { updateSettings(settings.copy(glassPreset = gp)) }
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = if (isSel) "✓ ${gp.label}" else gp.label,
-                            color = if (gp == GlassPreset.MIDNIGHT_DARK_GLASS || gp == GlassPreset.CLEAN_MINIMAL || gp == GlassPreset.RAINBOW_WAVE_GLASS) Color.White else Color(0xFF0E1324),
+                            color = if (cardLight) Color(0xFF1E3D63) else Color.White,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1
                         )
                         Text(
                             text = gp.subtitle,
-                            color = if (gp == GlassPreset.MIDNIGHT_DARK_GLASS || gp == GlassPreset.CLEAN_MINIMAL || gp == GlassPreset.RAINBOW_WAVE_GLASS) Color(0xDDE4ECFF) else Color(0xCC1E2842),
+                            color = if (cardLight) Color(0xCC28466E) else Color(0xDDE4ECFF),
                             fontSize = 9.5.sp,
                             maxLines = 1
                         )
@@ -642,7 +653,52 @@ private fun ColorMakerTab(
     onSelectSlot: (Int) -> Unit,
     onUpdate: (KeyboardSettings) -> Unit
 ) {
-    SectionCard("Preset Themes (16 Styles • Fire, Space, Matrix & more)") {
+    SectionCard("Liquid Glass & Frosted Blur (iOS Style)") {
+        Text("Glass Preset", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
+        ChipStrip(GlassPreset.values().map { it.label to it }, settings.glassPreset) {
+            onUpdate(settings.copy(glassPreset = it))
+        }
+        LabeledSlider("Blur Intensity", "${settings.blurStrength}%", settings.blurStrength.toFloat(), 0f..100f) {
+            onUpdate(settings.copy(blurStrength = it.roundToInt()))
+        }
+        LabeledSlider("Frosted Opacity", "${settings.glassOpacity}%", settings.glassOpacity.toFloat(), 15f..90f) {
+            onUpdate(settings.copy(glassOpacity = it.roundToInt()))
+        }
+        LabeledSlider("Liquid Gloss / Rim Shine", "${settings.glossIntensity}%", settings.glossIntensity.toFloat(), 0f..100f) {
+            onUpdate(settings.copy(glossIntensity = it.roundToInt()))
+        }
+    }
+
+    SectionCard("Animation Controls (Complete OFF Mode)") {
+        ToggleRow(
+            title = "Enable Animations",
+            subtitle = "Turn OFF to halt every animation loop for instant zero-lag typing & battery savings",
+            checked = settings.animationsEnabled
+        ) { onUpdate(settings.copy(animationsEnabled = it)) }
+
+        if (settings.animationsEnabled) {
+            ToggleRow("Tap Wave / Ripple Effect", checked = settings.animWaveRipple) {
+                onUpdate(settings.copy(animWaveRipple = it))
+            }
+            ToggleRow("Sparkle / Particle Effect", checked = settings.animSparkles) {
+                onUpdate(settings.copy(animSparkles = it))
+            }
+            ToggleRow("Background Rainbow / Liquid Motion", checked = settings.animBgMotion) {
+                onUpdate(settings.copy(animBgMotion = it))
+            }
+            ToggleRow("Key Press Pop / Glow Animation", checked = settings.animKeyPop) {
+                onUpdate(settings.copy(animKeyPop = it))
+            }
+            LabeledSlider("Animation Speed", String.format("%.2fx", settings.animSpeed), settings.animSpeed, 0.25f..2.0f) {
+                onUpdate(settings.copy(animSpeed = it))
+            }
+            LabeledSlider("Animation Intensity", "${settings.animIntensity}%", settings.animIntensity.toFloat(), 0f..100f) {
+                onUpdate(settings.copy(animIntensity = it.roundToInt()))
+            }
+        }
+    }
+
+    SectionCard("Rainbow Palette (for Rainbow Glass)") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             KbTheme.values().toList().chunked(2).forEach { pair ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -738,51 +794,6 @@ private fun ColorMakerTab(
         LabeledSlider("Hue", "${hsv[0].roundToInt()}°", hsv[0], 0f..360f) { updateSlot(it, hsv[1], hsv[2]) }
         LabeledSlider("Saturation", "${(hsv[1] * 100).roundToInt()}%", hsv[1], 0f..1f) { updateSlot(hsv[0], it, hsv[2]) }
         LabeledSlider("Brightness", "${(hsv[2] * 100).roundToInt()}%", hsv[2], 0.25f..1f) { updateSlot(hsv[0], hsv[1], it) }
-    }
-
-    SectionCard("Liquid Glass & Frosted Blur (iOS Style)") {
-        Text("Glass Preset", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
-        ChipStrip(GlassPreset.values().map { it.label to it }, settings.glassPreset) {
-            onUpdate(settings.copy(glassPreset = it))
-        }
-        LabeledSlider("Blur Intensity", "${settings.blurStrength}%", settings.blurStrength.toFloat(), 0f..100f) {
-            onUpdate(settings.copy(blurStrength = it.roundToInt()))
-        }
-        LabeledSlider("Frosted Opacity", "${settings.glassOpacity}%", settings.glassOpacity.toFloat(), 15f..90f) {
-            onUpdate(settings.copy(glassOpacity = it.roundToInt()))
-        }
-        LabeledSlider("Liquid Gloss / Rim Shine", "${settings.glossIntensity}%", settings.glossIntensity.toFloat(), 0f..100f) {
-            onUpdate(settings.copy(glossIntensity = it.roundToInt()))
-        }
-    }
-
-    SectionCard("Animation Controls (Complete OFF Mode)") {
-        ToggleRow(
-            title = "Enable Animations",
-            subtitle = "Turn OFF to halt every animation loop for instant zero-lag typing & battery savings",
-            checked = settings.animationsEnabled
-        ) { onUpdate(settings.copy(animationsEnabled = it)) }
-
-        if (settings.animationsEnabled) {
-            ToggleRow("Tap Wave / Ripple Effect", checked = settings.animWaveRipple) {
-                onUpdate(settings.copy(animWaveRipple = it))
-            }
-            ToggleRow("Sparkle / Particle Effect", checked = settings.animSparkles) {
-                onUpdate(settings.copy(animSparkles = it))
-            }
-            ToggleRow("Background Rainbow / Liquid Motion", checked = settings.animBgMotion) {
-                onUpdate(settings.copy(animBgMotion = it))
-            }
-            ToggleRow("Key Press Pop / Glow Animation", checked = settings.animKeyPop) {
-                onUpdate(settings.copy(animKeyPop = it))
-            }
-            LabeledSlider("Animation Speed", String.format("%.2fx", settings.animSpeed), settings.animSpeed, 0.25f..2.0f) {
-                onUpdate(settings.copy(animSpeed = it))
-            }
-            LabeledSlider("Animation Intensity", "${settings.animIntensity}%", settings.animIntensity.toFloat(), 0f..100f) {
-                onUpdate(settings.copy(animIntensity = it.roundToInt()))
-            }
-        }
     }
 
     SectionCard("Wave & Water Splash Effects") {

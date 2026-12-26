@@ -161,19 +161,18 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
 
     private func applyBackdropMaterial() {
         if #available(iOS 26.0, *),
-           settings.glassPreset == .liquidGlass || settings.glassPreset == .glossyCrystal || settings.glassPreset == .rainbowWaveGlass {
-            let effect = UIGlassEffect(style: settings.glassPreset == .glossyCrystal ? .clear : .regular)
-            backdropBlurView.effect = effect
+           settings.glassPreset == .liquidGlass || settings.glassPreset == .rainbowWaveGlass {
+            backdropBlurView.effect = UIGlassEffect(style: .regular)
         } else if settings.glassPreset == .cleanMinimal {
             backdropBlurView.effect = nil
-        } else if settings.glassPreset == .midnightDarkGlass {
+        } else if settings.glassPreset == .midnightDarkGlass || settings.glassPreset == .glossyCrystal {
             backdropBlurView.effect = UIBlurEffect(style: .systemThinMaterialDark)
         } else {
             backdropBlurView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
         }
         backdropBlurView.alpha = settings.glassPreset == .cleanMinimal
             ? 0.14
-            : CGFloat(0.45 + Double(settings.blurStrength) * 0.005)
+            : (settings.glassPreset == .frostedBlur ? 0.92 : CGFloat(0.45 + Double(settings.blurStrength) * 0.005))
     }
 
     private func saveAndApplySettings(_ next: KeyboardSettings) {

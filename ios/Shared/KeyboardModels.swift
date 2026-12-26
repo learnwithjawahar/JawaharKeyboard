@@ -118,8 +118,8 @@ enum GlassPreset: String, CaseIterable, Codable {
     var label: String {
         switch self {
         case .liquidGlass: return "Liquid Glass"
-        case .frostedBlur: return "Frosted Blur"
-        case .glossyCrystal: return "Glossy Crystal"
+        case .frostedBlur: return "Frosted"
+        case .glossyCrystal: return "Glossy Effect"
         case .rainbowWaveGlass: return "Rainbow Glass"
         case .midnightDarkGlass: return "Midnight Glass"
         case .cleanMinimal: return "Clean Minimal"
@@ -127,12 +127,12 @@ enum GlassPreset: String, CaseIterable, Codable {
     }
     var subtitle: String {
         switch self {
-        case .liquidGlass: return "Frosted + Blur + Specular"
-        case .frostedBlur: return "Heavy matte frosted glass"
-        case .glossyCrystal: return "High-shine clear glass"
-        case .rainbowWaveGlass: return "Frosted liquid rainbow"
-        case .midnightDarkGlass: return "Dark smoky + silver rims"
-        case .cleanMinimal: return "Flat zero-blur modern"
+        case .liquidGlass: return "3D clear • Iridescent"
+        case .frostedBlur: return "Matte • Grain • Blur"
+        case .glossyCrystal: return "Wet shine • Mirror"
+        case .rainbowWaveGlass: return "Liquid rainbow tint"
+        case .midnightDarkGlass: return "Dark smoky + silver"
+        case .cleanMinimal: return "Flat zero-blur"
         }
     }
 }

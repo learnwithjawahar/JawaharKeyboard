@@ -1204,16 +1204,16 @@ class RainbowKeysView(
         val bgAlpha = when (settings.glassPreset) {
             GlassPreset.CLEAN_MINIMAL -> 236
             GlassPreset.MIDNIGHT_DARK_GLASS -> (96 + op * 128).toInt().coerceIn(75, 224)
-            GlassPreset.FROSTED_BLUR -> (56 + op * 110).toInt().coerceIn(48, 178)
-            GlassPreset.GLOSSY_CRYSTAL -> (28 + op * 82).toInt().coerceIn(22, 128)
+            GlassPreset.FROSTED_BLUR -> (112 + op * 104).toInt().coerceIn(96, 220)
+            GlassPreset.GLOSSY_CRYSTAL -> (96 + op * 108).toInt().coerceIn(82, 212)
             GlassPreset.RAINBOW_WAVE_GLASS -> (58 + op * 106).toInt().coerceIn(44, 176)
-            GlassPreset.LIQUID_GLASS -> (40 + op * 96).toInt().coerceIn(32, 152)
+            GlassPreset.LIQUID_GLASS -> (46 + op * 82).toInt().coerceIn(38, 134)
         }
 
         val (topTint, midTint, botTint) = when (settings.glassPreset) {
-            GlassPreset.LIQUID_GLASS -> Triple(0xFFDCEBFF.toInt(), 0xFF7B93BA.toInt(), 0xFF334264.toInt())
-            GlassPreset.FROSTED_BLUR -> Triple(0xFFEAF1FF.toInt(), 0xFFB3C2DC.toInt(), 0xFF6B7D9E.toInt())
-            GlassPreset.GLOSSY_CRYSTAL -> Triple(0xFFFFFFFF.toInt(), 0xFF8FB4E8.toInt(), 0xFF3D5685.toInt())
+            GlassPreset.LIQUID_GLASS -> Triple(0xFFCDE5FF.toInt(), 0xFFE3D8FF.toInt(), 0xFFFFE1F3.toInt())
+            GlassPreset.FROSTED_BLUR -> Triple(0xFFEEF2F7.toInt(), 0xFFDCE3EC.toInt(), 0xFFCBD5E3.toInt())
+            GlassPreset.GLOSSY_CRYSTAL -> Triple(0xFF1A4380.toInt(), 0xFF0C224A.toInt(), 0xFF12366E.toInt())
             GlassPreset.MIDNIGHT_DARK_GLASS -> Triple(0xFF283048.toInt(), 0xFF141827.toInt(), 0xFF0A0D18.toInt())
             GlassPreset.RAINBOW_WAVE_GLASS -> Triple(cA, deepBase, cB)
             GlassPreset.CLEAN_MINIMAL -> Triple(0xFF141726.toInt(), 0xFF111422.toInt(), 0xFF0E111E.toInt())
@@ -1223,51 +1223,91 @@ class RainbowKeysView(
             0f, 0f, w, h,
             intArrayOf(
                 RainbowColorEngine.withAlpha(topTint, bgAlpha),
-                RainbowColorEngine.withAlpha(midTint, (bgAlpha * 0.92f).toInt()),
+                RainbowColorEngine.withAlpha(midTint, (bgAlpha * 0.90f).toInt()),
                 RainbowColorEngine.withAlpha(botTint, bgAlpha)
             ),
-            floatArrayOf(0f, 0.45f, 1f),
+            floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        // Guaranteed procedural frosted micro-grain fallback (visible on every Android phone & OEM!).
-        if (settings.glassPreset != GlassPreset.CLEAN_MINIMAL) {
-            grainPaint.shader = frostedGrainShader
-            val grainBase = if (settings.glassPreset == GlassPreset.FROSTED_BLUR) 115 else 68
-            grainPaint.alpha = (grainBase + blurNorm * 115).toInt().coerceIn(32, 225)
-            canvas.drawRect(0f, 0f, w, h, grainPaint)
-
-            // Soft top ambient frosted-glass edge gleam spanning full keyboard width.
-            if (gloss > 0.05f) {
-                glossPaint.shader = LinearGradient(
-                    0f, 0f, 0f, 20f * d,
-                    RainbowColorEngine.withAlpha(Color.WHITE, (62 * gloss).toInt()),
-                    0x00FFFFFF,
-                    Shader.TileMode.CLAMP
+        // Distinct surface finish per theme:
+        // - LIQUID_GLASS: luminous pastel caustic pools + thick 3D molded double-bevel glass frame
+        // - FROSTED_BLUR: heavy sandblasted matte micro-grain (zero shiny streaks!)
+        // - GLOSSY_CRYSTAL: mirror-smooth wet sapphire lacquer top sheen (zero grain!)
+        when (settings.glassPreset) {
+            GlassPreset.LIQUID_GLASS -> {
+                // Soft pastel cyan & pink-lavender optical refraction washes behind clear keys
+                val c1 = 0xFF8BE4FF.toInt()
+                val c2 = 0xFFE8B4FF.toInt()
+                val dx = sin(animTimeSec * 0.42f).toFloat() * w * 0.06f
+                orbPaint.shader = RadialGradient(
+                    w * 0.24f + dx, h * 0.36f, w * 0.42f,
+                    intArrayOf(RainbowColorEngine.withAlpha(c1, 72), 0x00FFFFFF),
+                    null, Shader.TileMode.CLAMP
                 )
-                canvas.drawRect(0f, 0f, w, 20f * d, glossPaint)
-            }
-        }
+                canvas.drawCircle(w * 0.24f + dx, h * 0.36f, w * 0.42f, orbPaint)
+                orbPaint.shader = RadialGradient(
+                    w * 0.78f - dx, h * 0.62f, w * 0.44f,
+                    intArrayOf(RainbowColorEngine.withAlpha(c2, 74), 0x00FFFFFF),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(w * 0.78f - dx, h * 0.62f, w * 0.44f, orbPaint)
 
-        // Only draw heavy rainbow ribbons/particles for Rainbow Wave Glass (keeps iOS Liquid Glass ultra-clean!).
-        if (settings.glassPreset != GlassPreset.RAINBOW_WAVE_GLASS) {
-            if (settings.glassPreset != GlassPreset.CLEAN_MINIMAL) {
-                // Soft ambient diffused light orbs behind glass keys for unmistakable depth.
-                for (i in 0..1) {
-                    val ox = w * (0.28f + 0.44f * i) + sin(animTimeSec * (0.45 + i * 0.15) + i * 2.1).toFloat() * w * 0.08f
-                    val oy = h * (0.35f + 0.28f * i)
-                    val orbR = w * 0.34f
-                    val tint = if (settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS) 0xFF9FB8FF.toInt() else 0xFFFFFFFF.toInt()
-                    orbPaint.shader = RadialGradient(
-                        ox, oy, orbR,
-                        intArrayOf(RainbowColorEngine.withAlpha(tint, (34 + 36 * gloss).toInt()), 0x00FFFFFF),
-                        null, Shader.TileMode.CLAMP
-                    )
-                    canvas.drawCircle(ox, oy, orbR, orbPaint)
-                }
+                // Outer thick 3D molded quartz bezel frame (matches reference frame!)
+                val frameR = 14f * d
+                val pad = 1.6f * d
+                rimPaint.shader = LinearGradient(
+                    0f, 0f, w, h,
+                    intArrayOf(0xEEFFFFFF.toInt(), 0xB89AE6FF.toInt(), 0xCCFFFFFF.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = 2.0f * d
+                canvas.drawRoundRect(pad, pad, w - pad, h - pad, frameR, frameR, rimPaint)
+                rimPaint.shader = null
+                rimPaint.color = 0x364A72A8
+                rimPaint.strokeWidth = 1.2f * d
+                canvas.drawRoundRect(pad + 2.2f * d, pad + 2.2f * d, w - pad - 2.2f * d, h - pad - 2.2f * d, frameR - 2f * d, frameR - 2f * d, rimPaint)
+                return
             }
-            return
+            GlassPreset.FROSTED_BLUR -> {
+                // Heavy matte sandblasted frosted micro-grain (no glossy streak, no iridescence!)
+                grainPaint.shader = frostedGrainShader
+                grainPaint.alpha = (165 + blurNorm * 82).toInt().coerceIn(135, 248)
+                canvas.drawRect(0f, 0f, w, h, grainPaint)
+                return
+            }
+            GlassPreset.GLOSSY_CRYSTAL -> {
+                // Mirror-smooth wet lacquer sheen sweeping diagonally across backdrop (zero matte grain!)
+                if (gloss > 0.05f) {
+                    glossPaint.shader = LinearGradient(
+                        0f, 0f, w * 0.4f, h * 0.52f,
+                        RainbowColorEngine.withAlpha(Color.WHITE, (76 * gloss).toInt()),
+                        0x00FFFFFF,
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRect(0f, 0f, w, h * 0.52f, glossPaint)
+                }
+                return
+            }
+            GlassPreset.MIDNIGHT_DARK_GLASS -> {
+                grainPaint.shader = frostedGrainShader
+                grainPaint.alpha = (72 + blurNorm * 95).toInt().coerceIn(42, 185)
+                canvas.drawRect(0f, 0f, w, h, grainPaint)
+                orbPaint.shader = RadialGradient(
+                    w * 0.3f, h * 0.38f, w * 0.36f,
+                    intArrayOf(RainbowColorEngine.withAlpha(0xFF9FB8FF.toInt(), (30 + 30 * gloss).toInt()), 0x00FFFFFF),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(w * 0.3f, h * 0.38f, w * 0.36f, orbPaint)
+                return
+            }
+            GlassPreset.CLEAN_MINIMAL -> return
+            GlassPreset.RAINBOW_WAVE_GLASS -> {
+                grainPaint.shader = frostedGrainShader
+                grainPaint.alpha = (55 + blurNorm * 80).toInt().coerceIn(32, 155)
+                canvas.drawRect(0f, 0f, w, h, grainPaint)
+            }
         }
 
         // Ambient floating neon bokeh orbs behind keys for lush depth.
@@ -1534,105 +1574,256 @@ class RainbowKeysView(
                 labelColor = Color.WHITE
             }
 
-            settings.glassPreset != GlassPreset.RAINBOW_WAVE_GLASS -> {
-                // True Apple iOS Liquid Glass / Frosted Blur / Glossy Crystal / Midnight Dark Glass keycaps!
-                shadowPaint.color = if (settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL) 0x45000000 else 0x62000000
-                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.5f * d, tempRect.right, tempRect.bottom + 2.2f * d, r, r, shadowPaint)
+            settings.glassPreset == GlassPreset.LIQUID_GLASS -> {
+                // Authentic 3D clear molded Liquid Glass pill (matches user reference: ultra-clear body,
+                // double-bevel extruded wall, iridescent cyan/violet edge refraction, lavender Enter pill).
+                val pillR = min(radius + 4.5f * d, min(tempRect.width(), tempRect.height()) * 0.48f)
+                shadowPaint.color = if (isActionKey) 0x489A6EFF else 0x2E4A6FA8
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.0f * d, tempRect.right, tempRect.bottom + 2.0f * d, pillR, pillR, shadowPaint)
 
-                val isDarkGlass = settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS
-                val keyTopColor: Int
-                val keyBotColor: Int
-                when {
-                    isActionKey -> {
-                        keyTopColor = RainbowColorEngine.withAlpha(if (isDarkGlass) 0xFF3E68E6.toInt() else 0xFF3D9BFF.toInt(), (168 + glassOp * 72).toInt().coerceIn(140, 240))
-                        keyBotColor = RainbowColorEngine.withAlpha(if (isDarkGlass) 0xFF213C9E.toInt() else 0xFF1766E0.toInt(), (186 + glassOp * 60).toInt().coerceIn(155, 245))
-                    }
-                    isDarkGlass -> {
-                        val base = if (isMutedSpecial) 0xFF151929.toInt() else 0xFF252C44.toInt()
-                        val lift = if (isPressed || capsActive) 0xFF47547A.toInt() else base
-                        keyTopColor = RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(lift, Color.WHITE, if (isPressed) 0.25f else 0.10f), (112 + glassOp * 125).toInt().coerceIn(85, 238))
-                        keyBotColor = RainbowColorEngine.withAlpha(lift, (132 + glassOp * 112).toInt().coerceIn(100, 244))
-                    }
-                    settings.glassPreset == GlassPreset.FROSTED_BLUR -> {
-                        val topBase = if (isMutedSpecial) 0xFF9EB0CC.toInt() else 0xFFF2F6FF.toInt()
-                        val botBase = if (isMutedSpecial) 0xFF7B8FAF.toInt() else 0xFFD0DBEE.toInt()
-                        keyTopColor = RainbowColorEngine.withAlpha(if (isPressed || capsActive) Color.WHITE else topBase, (118 + glassOp * 120).toInt().coerceIn(92, 238))
-                        keyBotColor = RainbowColorEngine.withAlpha(botBase, (108 + glassOp * 118).toInt().coerceIn(84, 228))
-                    }
-                    settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL -> {
-                        val topBase = if (isMutedSpecial) 0xFFCAD8F0.toInt() else 0xFFFFFFFF.toInt()
-                        val botBase = if (isMutedSpecial) 0xFF8EA5C9.toInt() else 0xFFCAD8F0.toInt()
-                        keyTopColor = RainbowColorEngine.withAlpha(topBase, (72 + glassOp * 118).toInt().coerceIn(58, 212))
-                        keyBotColor = RainbowColorEngine.withAlpha(botBase, (48 + glassOp * 110).toInt().coerceIn(40, 192))
-                    }
-                    else -> { // LIQUID_GLASS (Default Apple iOS 26 aesthetic!)
-                        val topBase = if (isMutedSpecial) 0xFFBCCCE6.toInt() else 0xFFF7FAFF.toInt()
-                        val botBase = if (isMutedSpecial) 0xFF8599BC.toInt() else 0xFFD6E3F7.toInt()
-                        val pressBoost = if (isPressed || capsActive) 48 else 0
-                        keyTopColor = RainbowColorEngine.withAlpha(topBase, ((98 + glassOp * 116).toInt() + pressBoost).coerceIn(72, 240))
-                        keyBotColor = RainbowColorEngine.withAlpha(botBase, ((74 + glassOp * 108).toInt() + pressBoost / 2).coerceIn(54, 226))
-                    }
+                if ((isPressed && animState.keyPopActive) || flashStrength > 0.12f || isActionKey) {
+                    haloPaint.color = RainbowColorEngine.withAlpha(
+                        if (isActionKey) 0xFFB896FF.toInt() else 0xFF8BE2FF.toInt(),
+                        ((if (isActionKey) 64 else 58) + flashStrength * 110).toInt().coerceIn(0, 175)
+                    )
+                    haloPaint.strokeWidth = (if (isActionKey) 3.4f else 3.0f) * d
+                    canvas.drawRoundRect(tempRect, pillR, pillR, haloPaint)
                 }
 
-                // Liquid touch bloom halo when pressed or flashing
-                if ((isPressed && animState.keyPopActive) || flashStrength > 0.12f) {
-                    haloPaint.color = RainbowColorEngine.withAlpha(if (isActionKey) 0xFF4CA6FF.toInt() else Color.WHITE, (68 + flashStrength * 115).toInt().coerceIn(0, 180))
-                    haloPaint.strokeWidth = (3.8f + flashStrength * 2.0f) * d
-                    canvas.drawRoundRect(tempRect, r, r, haloPaint)
+                if (isActionKey) {
+                    // Luminous soft lavender-violet-pink pill ("Button" / "Signto" in reference!)
+                    val aBoost = (145 + glassOp * 88).toInt().coerceIn(135, 236)
+                    keyPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                        intArrayOf(
+                            RainbowColorEngine.withAlpha(0xFF9AB4FF.toInt(), aBoost),
+                            RainbowColorEngine.withAlpha(0xFFC89EFF.toInt(), aBoost),
+                            RainbowColorEngine.withAlpha(0xFFE7AEFF.toInt(), (aBoost - 10).coerceIn(125, 228))
+                        ),
+                        floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                    )
+                } else {
+                    // Ultra-clear translucent quartz lens (very low tint alpha!)
+                    val bodyA = ((if (isMutedSpecial) 42 else 30) + glassOp * 54 + (if (isPressed || capsActive) 56 else 0)).toInt().coerceIn(24, 148)
+                    val topCol = if (isPressed || capsActive) 0xFFCDE0FF.toInt() else if (isMutedSpecial) 0xFFD9E8FF.toInt() else 0xFFF2F9FF.toInt()
+                    val midCol = if (isPressed || capsActive) 0xFFD8C4FF.toInt() else 0xFFDCEBFF.toInt()
+                    val botCol = if (isMutedSpecial) 0xFFCFE0F8.toInt() else 0xFFF1E6FF.toInt()
+                    keyPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                        intArrayOf(
+                            RainbowColorEngine.withAlpha(topCol, bodyA + 22),
+                            RainbowColorEngine.withAlpha(midCol, bodyA),
+                            RainbowColorEngine.withAlpha(botCol, bodyA + 14)
+                        ),
+                        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+                    )
                 }
+                canvas.drawRoundRect(tempRect, pillR, pillR, keyPaint)
 
-                keyPaint.shader = LinearGradient(tempRect.left, tempRect.top, tempRect.left, tempRect.bottom, keyTopColor, keyBotColor, Shader.TileMode.CLAMP)
-                canvas.drawRoundRect(tempRect, r, r, keyPaint)
-
-                // Top curved specular sheen band (35-42% edge highlight)
+                // Soft iridescent top-edge lens reflection (gentle optical curve, NOT hard candy shine)
                 if (gloss > 0.04f) {
-                    val sheenFrac = if (settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL) 0.48f else 0.39f
-                    val glossH = tempRect.height() * sheenFrac
-                    val topA = ((if (isPressed) 205 else if (settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL) 188 else 148) * gloss).toInt().coerceIn(0, 225)
+                    val sheenH = tempRect.height() * 0.34f
                     glossPaint.shader = LinearGradient(
-                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + glossH,
-                        RainbowColorEngine.withAlpha(Color.WHITE, topA),
-                        0x00FFFFFF,
-                        Shader.TileMode.CLAMP
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + sheenH,
+                        RainbowColorEngine.withAlpha(Color.WHITE, ((if (isActionKey) 138 else 118) * gloss).toInt().coerceIn(0, 175)),
+                        0x00FFFFFF, Shader.TileMode.CLAMP
                     )
                     canvas.drawRoundRect(
-                        tempRect.left + 1.4f * d, tempRect.top + 1.1f * d,
-                        tempRect.right - 1.4f * d, tempRect.top + glossH,
-                        r * 0.80f, r * 0.80f, glossPaint
-                    )
-                    // Lower caustic bounce light
-                    val bounceH = tempRect.height() * 0.14f
-                    glossPaint.shader = LinearGradient(
-                        tempRect.left, tempRect.bottom - bounceH, tempRect.left, tempRect.bottom,
-                        0x00FFFFFF,
-                        RainbowColorEngine.withAlpha(Color.WHITE, ((if (isDarkGlass) 42 else 82) * gloss).toInt().coerceIn(0, 108)),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRoundRect(
-                        tempRect.left + 2.2f * d, tempRect.bottom - bounceH,
-                        tempRect.right - 2.2f * d, tempRect.bottom - 1.0f * d,
-                        r * 0.55f, r * 0.55f, glossPaint
+                        tempRect.left + 2.5f * d, tempRect.top + 1.6f * d,
+                        tempRect.right - 2.5f * d, tempRect.top + sheenH,
+                        pillR * 0.85f, pillR * 0.85f, glossPaint
                     )
                 }
 
-                // Thin 0.9dp top-left luminous white/silver refractive edge rim
-                val rimTopA = if (isPressed) 255 else ((if (isDarkGlass) 155 else 218) * (0.45f + 0.55f * gloss)).toInt().coerceIn(85, 250)
-                val rimBotA = if (isPressed) 185 else ((if (isDarkGlass) 48 else 88) * (0.45f + 0.55f * gloss)).toInt().coerceIn(28, 130)
+                // Double-bevel 3D molded glass wall (signature look from the reference image!):
+                // 1) Outer crisp white + icy-cyan iridescent rim
                 rimPaint.shader = LinearGradient(
                     tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    RainbowColorEngine.withAlpha(Color.WHITE, rimTopA),
-                    RainbowColorEngine.withAlpha(if (isDarkGlass) 0xFF9FB0D8.toInt() else Color.WHITE, rimBotA),
+                    intArrayOf(
+                        RainbowColorEngine.withAlpha(Color.WHITE, (185 + 65 * gloss).toInt().coerceIn(140, 255)),
+                        RainbowColorEngine.withAlpha(if (isActionKey) 0xFFE9C9FF.toInt() else 0xFF93DFFF.toInt(), (110 + 95 * gloss).toInt().coerceIn(90, 225)),
+                        RainbowColorEngine.withAlpha(Color.WHITE, (145 + 70 * gloss).toInt().coerceIn(115, 235))
+                    ),
+                    floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = (if (isPressed) 1.55f else 1.2f) * d
+                canvas.drawRoundRect(tempRect, pillR, pillR, rimPaint)
+
+                // 2) Inner recessed glass wall bevel shadow (creates thick extruded lens depth!)
+                val in1 = 1.6f * d
+                val inR1 = (pillR - in1).coerceAtLeast(3f * d)
+                rimPaint.shader = LinearGradient(
+                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                    RainbowColorEngine.withAlpha(if (isActionKey) 0xFF6B52B8.toInt() else 0xFF567CB2.toInt(), (72 + 40 * gloss).toInt().coerceIn(48, 120)),
+                    RainbowColorEngine.withAlpha(Color.WHITE, (130 + 60 * gloss).toInt().coerceIn(90, 200)),
                     Shader.TileMode.CLAMP
                 )
-                rimPaint.strokeWidth = (if (isPressed) 1.35f else 0.95f) * d
+                rimPaint.strokeWidth = 0.9f * d
+                canvas.drawRoundRect(tempRect.left + in1, tempRect.top + in1, tempRect.right - in1, tempRect.bottom - in1, inR1, inR1, rimPaint)
+
+                // 3) Inner crisp hairline contour (visible inside every button in reference!)
+                val in2 = 2.8f * d
+                val inR2 = (pillR - in2).coerceAtLeast(2.5f * d)
+                rimPaint.shader = null
+                rimPaint.color = RainbowColorEngine.withAlpha(Color.WHITE, ((if (isActionKey) 120 else 108) * (0.45f + 0.55f * gloss)).toInt().coerceIn(48, 145))
+                rimPaint.strokeWidth = 0.65f * d
+                canvas.drawRoundRect(tempRect.left + in2, tempRect.top + in2, tempRect.right - in2, tempRect.bottom - in2, inR2, inR2, rimPaint)
+
+                labelColor = if (isActionKey) Color.WHITE else 0xFF1E3D63.toInt()
+            }
+
+            settings.glassPreset == GlassPreset.FROSTED_BLUR -> {
+                // True Matte Sandblasted Frosted Glass: dense velvety diffusion, NO glossy streak, NO double-bevel!
+                val fr = min(radius, min(tempRect.width(), tempRect.height()) * 0.34f)
+                shadowPaint.color = 0x262B3A52
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 1.4f * d, tempRect.right, tempRect.bottom + 1.4f * d, fr, fr, shadowPaint)
+
+                val frostA = ((if (isMutedSpecial) 142 else 166) + glassOp * 68).toInt().coerceIn(130, 236)
+                if (isActionKey) {
+                    keyPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.bottom,
+                        RainbowColorEngine.withAlpha(0xFF607899.toInt(), (188 + glassOp * 55).toInt().coerceIn(170, 244)),
+                        RainbowColorEngine.withAlpha(0xFF4A6182.toInt(), (200 + glassOp * 46).toInt().coerceIn(182, 248)),
+                        Shader.TileMode.CLAMP
+                    )
+                } else {
+                    val baseTop = if (isPressed || capsActive) 0xFFFFFFFF.toInt() else if (isMutedSpecial) 0xFFD9E1EB.toInt() else 0xFFF5F7FA.toInt()
+                    val baseBot = if (isPressed || capsActive) 0xFFE6ECF5.toInt() else if (isMutedSpecial) 0xFFCDD6E3.toInt() else 0xFFE6ECF3.toInt()
+                    keyPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.bottom,
+                        RainbowColorEngine.withAlpha(baseTop, frostA),
+                        RainbowColorEngine.withAlpha(baseBot, frostA),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRoundRect(tempRect, fr, fr, keyPaint)
+
+                // Soft etched matte hairline border (zero glossy top shine!)
+                rimPaint.shader = null
+                rimPaint.color = if (isPressed) 0xAAFFFFFF.toInt() else if (isActionKey) 0x44FFFFFF else 0x66FFFFFF
+                rimPaint.strokeWidth = 0.8f * d
+                canvas.drawRoundRect(tempRect, fr, fr, rimPaint)
+                rimPaint.color = 0x246A7A94
+                rimPaint.strokeWidth = 0.5f * d
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 0.6f * d, tempRect.right, tempRect.bottom + 0.6f * d, fr, fr, rimPaint)
+
+                labelColor = if (isActionKey) Color.WHITE else 0xFF222C3D.toInt()
+            }
+
+            settings.glassPreset == GlassPreset.GLOSSY_CRYSTAL -> {
+                // True High-Shine Wet Lacquer / Aqua Glossy Effect:
+                // Rich dark sapphire jewel body + HARD-EDGED mirror reflection dome + bright caustic bounce!
+                shadowPaint.color = 0x80000818.toInt()
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.8f * d, tempRect.right, tempRect.bottom + 2.8f * d, r, r, shadowPaint)
+
+                val bodyA = (170 + glassOp * 76).toInt().coerceIn(145, 246)
+                val topColor: Int
+                val botColor: Int
+                if (isActionKey) {
+                    topColor = RainbowColorEngine.withAlpha(0xFF1EE2FF.toInt(), bodyA)
+                    botColor = RainbowColorEngine.withAlpha(0xFF006EFF.toInt(), (bodyA + 12).coerceAtMost(250))
+                } else if (isPressed || capsActive) {
+                    topColor = RainbowColorEngine.withAlpha(0xFF4CA4FF.toInt(), bodyA)
+                    botColor = RainbowColorEngine.withAlpha(0xFF1C56BF.toInt(), bodyA)
+                } else if (isMutedSpecial) {
+                    topColor = RainbowColorEngine.withAlpha(0xFF1C3A6E.toInt(), bodyA)
+                    botColor = RainbowColorEngine.withAlpha(0xFF0B1C3D.toInt(), bodyA)
+                } else {
+                    topColor = RainbowColorEngine.withAlpha(0xFF3372CC.toInt(), bodyA)
+                    botColor = RainbowColorEngine.withAlpha(0xFF10326E.toInt(), bodyA)
+                }
+                if ((isPressed && animState.keyPopActive) || flashStrength > 0.12f || isActionKey) {
+                    haloPaint.color = RainbowColorEngine.withAlpha(0xFF40D8FF.toInt(), ((if (isActionKey) 66 else 56) + flashStrength * 110).toInt().coerceIn(0, 178))
+                    haloPaint.strokeWidth = (3.4f + flashStrength * 1.8f) * d
+                    canvas.drawRoundRect(tempRect, r, r, haloPaint)
+                }
+                keyPaint.shader = LinearGradient(tempRect.left, tempRect.top, tempRect.left, tempRect.bottom, topColor, botColor, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(tempRect, r, r, keyPaint)
+
+                // Signature HARD-EDGED wet mirror reflection dome across upper 47% (unmistakably glossy!)
+                if (gloss > 0.04f) {
+                    val splitY = tempRect.top + tempRect.height() * 0.47f
+                    canvas.save()
+                    iconPath.reset()
+                    iconPath.addRoundRect(tempRect.left + 1.0f * d, tempRect.top + 1.0f * d, tempRect.right - 1.0f * d, tempRect.bottom - 1.0f * d, r, r, Path.Direction.CW)
+                    canvas.clipPath(iconPath)
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, splitY,
+                        RainbowColorEngine.withAlpha(Color.WHITE, ((if (isPressed) 242 else 218) * gloss).toInt().coerceIn(0, 248)),
+                        RainbowColorEngine.withAlpha(Color.WHITE, ((if (isPressed) 98 else 72) * gloss).toInt().coerceIn(0, 128)),
+                        Shader.TileMode.CLAMP
+                    )
+                    // Sharp glossy horizon arc cut at 47% height
+                    iconPath.reset()
+                    iconPath.moveTo(tempRect.left - 2f * d, tempRect.top - 2f * d)
+                    iconPath.lineTo(tempRect.right + 2f * d, tempRect.top - 2f * d)
+                    iconPath.lineTo(tempRect.right + 2f * d, splitY - 2f * d)
+                    iconPath.quadTo(tempRect.centerX(), splitY + 4.5f * d, tempRect.left - 2f * d, splitY - 2f * d)
+                    iconPath.close()
+                    canvas.drawPath(iconPath, glossPaint)
+
+                    // Bright bottom wet caustic bounce arc
+                    val bounceH = tempRect.height() * 0.22f
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.bottom - bounceH, tempRect.left, tempRect.bottom,
+                        0x0080ECFF,
+                        RainbowColorEngine.withAlpha(0xFF8BEFFF.toInt(), (115 * gloss).toInt().coerceIn(0, 145)),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(
+                        tempRect.left + 2.5f * d, tempRect.bottom - bounceH,
+                        tempRect.right - 2.5f * d, tempRect.bottom - 1.0f * d,
+                        r * 0.5f, r * 0.5f, glossPaint
+                    )
+                    canvas.restore()
+                }
+
+                rimPaint.shader = LinearGradient(
+                    tempRect.left, tempRect.top, tempRect.left, tempRect.bottom,
+                    RainbowColorEngine.withAlpha(Color.WHITE, (185 + 65 * gloss).toInt().coerceIn(140, 252)),
+                    RainbowColorEngine.withAlpha(0xFF42C8FF.toInt(), (120 + 80 * gloss).toInt().coerceIn(90, 215)),
+                    Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = (if (isPressed) 1.45f else 1.05f) * d
                 canvas.drawRoundRect(tempRect, r, r, rimPaint)
                 rimPaint.shader = null
+                labelColor = Color.WHITE
+            }
 
-                labelColor = when {
-                    isActionKey -> Color.WHITE
-                    isDarkGlass -> Color.WHITE
-                    else -> 0xFF0E1324.toInt()
+            settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS -> {
+                shadowPaint.color = 0x6A000000
+                canvas.drawRoundRect(tempRect.left, tempRect.top + 2.5f * d, tempRect.right, tempRect.bottom + 2.2f * d, r, r, shadowPaint)
+                val base = if (isMutedSpecial) 0xFF151929.toInt() else 0xFF252C44.toInt()
+                val lift = if (isPressed || capsActive) 0xFF47547A.toInt() else base
+                val keyTopColor = if (isActionKey) {
+                    RainbowColorEngine.withAlpha(0xFF3E68E6.toInt(), (176 + glassOp * 65).toInt().coerceIn(145, 244))
+                } else {
+                    RainbowColorEngine.withAlpha(RainbowColorEngine.lerpColor(lift, Color.WHITE, if (isPressed) 0.25f else 0.10f), (118 + glassOp * 120).toInt().coerceIn(88, 238))
                 }
+                val keyBotColor = if (isActionKey) {
+                    RainbowColorEngine.withAlpha(0xFF213C9E.toInt(), (192 + glassOp * 55).toInt().coerceIn(160, 246))
+                } else {
+                    RainbowColorEngine.withAlpha(lift, (136 + glassOp * 108).toInt().coerceIn(104, 244))
+                }
+                keyPaint.shader = LinearGradient(tempRect.left, tempRect.top, tempRect.left, tempRect.bottom, keyTopColor, keyBotColor, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(tempRect, r, r, keyPaint)
+                if (gloss > 0.04f) {
+                    val glossH = tempRect.height() * 0.36f
+                    glossPaint.shader = LinearGradient(
+                        tempRect.left, tempRect.top, tempRect.left, tempRect.top + glossH,
+                        RainbowColorEngine.withAlpha(Color.WHITE, (92 * gloss).toInt()), 0x00FFFFFF, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(tempRect.left + 1.5f * d, tempRect.top + 1.2f * d, tempRect.right - 1.5f * d, tempRect.top + glossH, r * 0.78f, r * 0.78f, glossPaint)
+                }
+                rimPaint.shader = LinearGradient(
+                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
+                    RainbowColorEngine.withAlpha(Color.WHITE, (150 * (0.45f + 0.55f * gloss)).toInt().coerceIn(75, 210)),
+                    RainbowColorEngine.withAlpha(0xFF9FB0D8.toInt(), 48), Shader.TileMode.CLAMP
+                )
+                rimPaint.strokeWidth = 0.95f * d
+                canvas.drawRoundRect(tempRect, r, r, rimPaint)
+                rimPaint.shader = null
+                labelColor = Color.WHITE
             }
 
             settings.keyColorMode == KeyColorMode.DISTINCT_FILL -> {
@@ -1747,19 +1938,28 @@ class RainbowKeysView(
             }
         }
 
-        // Sleek glowing wave bar accent on the spacebar (zero per-frame list allocations)
+        // Sleek spacebar accent bar (subtle silver/blue pill on glass themes, rainbow on Rainbow Glass)
         if (isSpace) {
-            val barW = tempRect.width() * 0.46f
+            val barW = tempRect.width() * 0.42f
             val barY = tempRect.bottom - 5.5f * d
-            keyPaint.shader = LinearGradient(
-                tempRect.centerX() - barW / 2f, barY, tempRect.centerX() + barW / 2f, barY,
-                RainbowColorEngine.shiftHue(palette[0], displayedTapHueShift),
-                RainbowColorEngine.shiftHue(palette[palette.size / 2], displayedTapHueShift),
-                Shader.TileMode.CLAMP
-            )
+            if (settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS) {
+                keyPaint.shader = LinearGradient(
+                    tempRect.centerX() - barW / 2f, barY, tempRect.centerX() + barW / 2f, barY,
+                    RainbowColorEngine.shiftHue(palette[0], displayedTapHueShift),
+                    RainbowColorEngine.shiftHue(palette[palette.size / 2], displayedTapHueShift),
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                keyPaint.shader = null
+                keyPaint.color = when (settings.glassPreset) {
+                    GlassPreset.MIDNIGHT_DARK_GLASS, GlassPreset.CLEAN_MINIMAL, GlassPreset.GLOSSY_CRYSTAL -> 0x66FFFFFF
+                    GlassPreset.LIQUID_GLASS -> 0x551E3D63
+                    else -> 0x44222C3D
+                }
+            }
             canvas.drawRoundRect(
-                tempRect.centerX() - barW / 2f, barY - 1.4f * d,
-                tempRect.centerX() + barW / 2f, barY + 1.4f * d,
+                tempRect.centerX() - barW / 2f, barY - 1.3f * d,
+                tempRect.centerX() + barW / 2f, barY + 1.3f * d,
                 2f * d, 2f * d, keyPaint
             )
         }
@@ -1804,7 +2004,11 @@ class RainbowKeysView(
         // Subtle top-right number/alternate hint when number row is hidden
         if (k.hint != null) {
             hintPaint.textSize = 9.5f * d
-            hintPaint.color = RainbowColorEngine.withAlpha(labelColor, 175)
+            if (labelColor == Color.WHITE) {
+                hintPaint.color = 0xAA000A20.toInt()
+                canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + 11.4f * d, hintPaint)
+            }
+            hintPaint.color = RainbowColorEngine.withAlpha(labelColor, if (labelColor == Color.WHITE) 225 else 185)
             canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + 10.5f * d, hintPaint)
         }
         canvas.restore()
@@ -2046,7 +2250,7 @@ class RainbowKeysView(
             Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(tempRect, radius * 1.15f, radius * 1.15f, popupPaint)
-        glossPaint.shader = LinearGradient(left, top, left, top + ph * 0.42f, 0x80FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        glossPaint.shader = LinearGradient(left, top, left, top + ph * 0.42f, 0x80FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(left + 2f * d, top + 1.5f * d, left + pw - 2f * d, top + ph * 0.42f, radius, radius, glossPaint)
         rimPaint.shader = LinearGradient(left, top, left + pw, top + ph, Color.WHITE, 0x88FFFFFF.toInt(), Shader.TileMode.CLAMP)
         rimPaint.strokeWidth = 1.15f * d

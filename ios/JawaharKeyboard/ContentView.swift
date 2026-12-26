@@ -123,11 +123,17 @@ struct ContentView: View {
                 }
                 .background(
                     LinearGradient(
-                        colors: settings.glassPreset == .midnightDarkGlass
-                            ? [Color(red: 0.08, green: 0.11, blue: 0.18), Color(red: 0.16, green: 0.21, blue: 0.34)]
-                            : (settings.glassPreset == .cleanMinimal
-                                ? [Color(red: 0.07, green: 0.08, blue: 0.15), Color(red: 0.07, green: 0.08, blue: 0.15)]
-                                : [Color(red: 0.24, green: 0.39, blue: 0.65), Color(red: 0.48, green: 0.30, blue: 0.66), Color(red: 0.12, green: 0.50, blue: 0.64)]),
+                        colors: settings.glassPreset == .liquidGlass
+                            ? [Color(red: 0.80, green: 0.90, blue: 1.0), Color(red: 0.91, green: 0.85, blue: 1.0), Color(red: 1.0, green: 0.89, blue: 0.96)]
+                            : (settings.glassPreset == .frostedBlur
+                                ? [Color(red: 0.91, green: 0.93, blue: 0.95), Color(red: 0.77, green: 0.81, blue: 0.87)]
+                                : (settings.glassPreset == .glossyCrystal
+                                    ? [Color(red: 0.05, green: 0.16, blue: 0.35), Color(red: 0.11, green: 0.31, blue: 0.58), Color(red: 0.04, green: 0.11, blue: 0.23)]
+                                    : (settings.glassPreset == .midnightDarkGlass
+                                        ? [Color(red: 0.08, green: 0.11, blue: 0.18), Color(red: 0.16, green: 0.21, blue: 0.34)]
+                                        : (settings.glassPreset == .cleanMinimal
+                                            ? [Color(red: 0.07, green: 0.08, blue: 0.15), Color(red: 0.07, green: 0.08, blue: 0.15)]
+                                            : [Color(red: 0.24, green: 0.39, blue: 0.65), Color(red: 0.48, green: 0.30, blue: 0.66), Color(red: 0.12, green: 0.50, blue: 0.64)])))),
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
                 )
@@ -140,27 +146,27 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         ForEach(GlassPreset.allCases, id: \.self) { gp in
                             let sel = settings.glassPreset == gp
-                            let isDark = (gp == .midnightDarkGlass || gp == .cleanMinimal || gp == .rainbowWaveGlass)
+                            let isLight = (gp == .liquidGlass || gp == .frostedBlur)
                             Button {
                                 var n = settings; n.glassPreset = gp; update(n)
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(sel ? "✓ \(gp.label)" : gp.label)
                                         .font(.system(size: 11.5, weight: .heavy))
-                                        .foregroundColor(isDark ? .white : Color(red: 0.06, green: 0.08, blue: 0.15))
+                                        .foregroundColor(isLight ? Color(red: 0.12, green: 0.24, blue: 0.39) : .white)
                                         .lineLimit(1)
                                     Text(gp.subtitle)
                                         .font(.system(size: 9.5))
-                                        .foregroundColor(isDark ? Color.white.opacity(0.8) : Color(red: 0.12, green: 0.16, blue: 0.26).opacity(0.8))
+                                        .foregroundColor(isLight ? Color(red: 0.16, green: 0.27, blue: 0.43).opacity(0.8) : Color.white.opacity(0.8))
                                         .lineLimit(1)
                                 }
-                                .frame(width: 122, alignment: .leading)
+                                .frame(width: 136, alignment: .leading)
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                                 .background(
                                     LinearGradient(
-                                        colors: gp == .liquidGlass ? [Color(red: 0.86, green: 0.92, blue: 1.0), Color(red: 0.48, green: 0.62, blue: 0.85)]
-                                            : gp == .frostedBlur ? [Color(red: 0.92, green: 0.95, blue: 1.0), Color(red: 0.62, green: 0.71, blue: 0.84)]
-                                            : gp == .glossyCrystal ? [Color.white, Color(red: 0.51, green: 0.69, blue: 0.95)]
+                                        colors: gp == .liquidGlass ? [Color(red: 0.80, green: 0.91, blue: 1.0), Color(red: 0.91, green: 0.84, blue: 1.0), Color(red: 1.0, green: 0.87, blue: 0.95)]
+                                            : gp == .frostedBlur ? [Color(red: 0.94, green: 0.95, blue: 0.97), Color(red: 0.81, green: 0.85, blue: 0.89)]
+                                            : gp == .glossyCrystal ? [Color(red: 0.18, green: 0.45, blue: 0.82), Color(red: 0.05, green: 0.18, blue: 0.42)]
                                             : gp == .rainbowWaveGlass ? [Color.pink, Color.cyan]
                                             : gp == .midnightDarkGlass ? [Color(red: 0.16, green: 0.19, blue: 0.28), Color(red: 0.05, green: 0.06, blue: 0.13)]
                                             : [Color(red: 0.12, green: 0.14, blue: 0.25), Color(red: 0.07, green: 0.09, blue: 0.16)],

@@ -172,12 +172,12 @@ enum class KeyColorMode(val label: String) {
 }
 
 enum class GlassPreset(val label: String, val subtitle: String) {
-    LIQUID_GLASS("Liquid Glass", "Frosted + Blur + Specular"),
-    FROSTED_BLUR("Frosted Blur", "Heavy matte frosted glass"),
-    GLOSSY_CRYSTAL("Glossy Crystal", "High-shine clear glass"),
-    RAINBOW_WAVE_GLASS("Rainbow Glass", "Frosted liquid rainbow tint"),
-    MIDNIGHT_DARK_GLASS("Midnight Glass", "Dark smoky + silver rims"),
-    CLEAN_MINIMAL("Clean Minimal", "Flat zero-blur modern")
+    LIQUID_GLASS("Liquid Glass", "3D clear • Iridescent"),
+    FROSTED_BLUR("Frosted", "Matte • Grain • Blur"),
+    GLOSSY_CRYSTAL("Glossy Effect", "Wet shine • Mirror"),
+    RAINBOW_WAVE_GLASS("Rainbow Glass", "Liquid rainbow tint"),
+    MIDNIGHT_DARK_GLASS("Midnight Glass", "Dark smoky + silver"),
+    CLEAN_MINIMAL("Clean Minimal", "Flat zero-blur")
 }
 
 enum class SplashStyle(val label: String) {

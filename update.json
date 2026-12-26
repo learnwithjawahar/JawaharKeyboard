@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "1.4",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.4/JawaharKeyboard-v1.4-release.apk",
-  "sha256": "e22b73edc043884cf15bc9537b90ed25fd64cdf68c6e9e328d4b34e9484cbb25",
-  "notes": "v1.4: True transparent Liquid Glass default (Android 12+ FLAG_BLUR_BEHIND + RenderEffect + frosted grain fallback), Top Home Theme Gallery + in-keyboard Theme/Blur drawer (6 themes), clean bottom row [?123] [, long-press Emoji] [Wide+Tall Space 56.8%] [Enter], and enlarged 1.65x Backspace."
+  "versionCode": 6,
+  "versionName": "1.4.1",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.4.1/JawaharKeyboard-v1.4.1-release.apk",
+  "sha256": "f16081c71e934d408cc28e0f71bf8b4f00783f48cb23cf20adb9f9979369dd76",
+  "notes": "v1.4.1: Distinct Liquid Glass (3D clear molded double-bevel + lavender Enter pill), Frosted (matte sandblasted grain, zero shine), and Glossy Effect (wet sapphire lacquer + hard-edged mirror dome) on Android & iOS; matching suggestion bar pills; fixed popup LinearGradient crash (0x80FFFFFF.toInt())."
 }
