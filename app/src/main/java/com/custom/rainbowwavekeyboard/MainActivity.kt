@@ -287,14 +287,24 @@ private fun StudioScreen() {
                 }
             }
 
-            // Live Keyboard Preview Card (uses the exact RainbowKeysView canvas!)
+            // Live Keyboard Preview Card over a luminous backdrop so Liquid Glass + Blur reads unmistakably!
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF121528))
-                    .border(1.2.dp, paletteBrush, RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.linearGradient(
+                            if (settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS) {
+                                listOf(Color(0xFF141B2D), Color(0xFF283556), Color(0xFF0E1320))
+                            } else if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) {
+                                listOf(Color(0xFF121528), Color(0xFF121528))
+                            } else {
+                                listOf(Color(0xFF3E63A6), Color(0xFF7B4CA8), Color(0xFF1F7FA3))
+                            }
+                        )
+                    )
+                    .border(1.2.dp, Color(0xAAFFFFFF), RoundedCornerShape(18.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -398,7 +408,53 @@ private fun StudioScreen() {
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+
+            // Unmissable Visual Theme Gallery right on the Home Screen (Top Section!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassPreset.values().forEach { gp ->
+                    val isSel = settings.glassPreset == gp
+                    val cardColors = when (gp) {
+                        GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFDCEBFF), Color(0xFF7A9FD8))
+                        GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFEAF1FF), Color(0xFF9FB4D6))
+                        GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFFFFFFFF), Color(0xFF83B1F2))
+                        GlassPreset.RAINBOW_WAVE_GLASS -> listOf(Color(0xFFFF4081), Color(0xFF00E5FF))
+                        GlassPreset.MIDNIGHT_DARK_GLASS -> listOf(Color(0xFF283048), Color(0xFF0D1020))
+                        GlassPreset.CLEAN_MINIMAL -> listOf(Color(0xFF1E2440), Color(0xFF13172A))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .width(122.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.linearGradient(cardColors))
+                            .border(if (isSel) 2.2.dp else 1.dp, if (isSel) Color.White else Color(0x55FFFFFF), RoundedCornerShape(14.dp))
+                            .clickable { updateSettings(settings.copy(glassPreset = gp)) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = if (isSel) "✓ ${gp.label}" else gp.label,
+                            color = if (gp == GlassPreset.MIDNIGHT_DARK_GLASS || gp == GlassPreset.CLEAN_MINIMAL || gp == GlassPreset.RAINBOW_WAVE_GLASS) Color.White else Color(0xFF0E1324),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = gp.subtitle,
+                            color = if (gp == GlassPreset.MIDNIGHT_DARK_GLASS || gp == GlassPreset.CLEAN_MINIMAL || gp == GlassPreset.RAINBOW_WAVE_GLASS) Color(0xDDE4ECFF) else Color(0xCC1E2842),
+                            fontSize = 9.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             // Tab selector
             Row(
@@ -689,13 +745,13 @@ private fun ColorMakerTab(
         ChipStrip(GlassPreset.values().map { it.label to it }, settings.glassPreset) {
             onUpdate(settings.copy(glassPreset = it))
         }
-        LabeledSlider("Blur Strength", "${settings.blurStrength}%", settings.blurStrength.toFloat(), 0f..100f) {
+        LabeledSlider("Blur Intensity", "${settings.blurStrength}%", settings.blurStrength.toFloat(), 0f..100f) {
             onUpdate(settings.copy(blurStrength = it.roundToInt()))
         }
-        LabeledSlider("Glass Opacity", "${settings.glassOpacity}%", settings.glassOpacity.toFloat(), 25f..100f) {
+        LabeledSlider("Frosted Opacity", "${settings.glassOpacity}%", settings.glassOpacity.toFloat(), 15f..90f) {
             onUpdate(settings.copy(glassOpacity = it.roundToInt()))
         }
-        LabeledSlider("Gloss / Refraction", "${settings.glossIntensity}%", settings.glossIntensity.toFloat(), 0f..100f) {
+        LabeledSlider("Liquid Gloss / Rim Shine", "${settings.glossIntensity}%", settings.glossIntensity.toFloat(), 0f..100f) {
             onUpdate(settings.copy(glossIntensity = it.roundToInt()))
         }
     }

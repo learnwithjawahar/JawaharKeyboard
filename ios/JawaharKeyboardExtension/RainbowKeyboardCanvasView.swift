@@ -29,6 +29,8 @@ private final class ActiveIOSTouch {
     var lastCursorX: CGFloat
     var cursorMode = false
     var committed = false
+    var longPressFired = false
+    var commaTimer: Timer?
 
     init(key: IOSKeyDef?, downPoint: CGPoint, downTime: TimeInterval) {
         self.key = key
@@ -105,6 +107,14 @@ final class RainbowKeyboardCanvasView: UIView {
     }
     var hindiPage: Int = 0
     var enterLabel: String = "↵"
+    var showGlobeKey: Bool = false {
+        didSet {
+            if oldValue != showGlobeKey {
+                buildKeys()
+                setNeedsDisplay()
+            }
+        }
+    }
 
     private var keys: [IOSKeyDef] = []
     private var ripples: [IOSRipple] = []
@@ -262,7 +272,7 @@ final class RainbowKeyboardCanvasView: UIView {
             }
         case .symbols1:
             rows.append((["@", "#", "₹", "_", "&", "-", "+", "(", ")", "/"], 1.0))
-            rows.append((["*", "\"", "'", ":", ";", "!", "?", "=", "~", "%"], 1.0))
+            rows.append((["*", "\"", "'", ":", ";", "!", "?", ".", "~", "%"], 1.0))
             rows.append((["SYM2", "\\", "|", "[", "]", "{", "}", "<", "DEL"], 1.0))
         case .symbols2:
             rows.append((["`", "•", "√", "π", "÷", "×", "§", "Δ", "°", "^"], 1.0))
@@ -271,7 +281,7 @@ final class RainbowKeyboardCanvasView: UIView {
         case .numeric: break
         }
 
-        let totalW = rows.reduce(0) { $0 + $1.1 } + 1.02
+        let totalW = rows.reduce(0) { $0 + $1.1 } + 1.22
         let usableH = h - topPad - botPad
         var curY = topPad
         var idx = 0
@@ -280,12 +290,14 @@ final class RainbowKeyboardCanvasView: UIView {
             let rh = usableH * (weight / totalW)
             let isHome = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "a"
             let isBottomEn = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "SHIFT"
-            // Calibrated Apple HIG / KeyboardKit geometry: Z-M widened (1.02u) for accurate N/M thumb hits.
+            // Exact 10.00u Z-M row: SHIFT=1.35u | z..m=7x1.00u (zero cramping) | DEL=1.65u (enlarged Backspace!)
             let inset = isHome ? w * 0.050 : 0
             func unit(_ tok: String) -> CGFloat {
-                if isBottomEn && (tok == "SHIFT" || tok == "DEL") { return 1.43 }
-                if isBottomEn { return 1.02 }
-                return ["SHIFT", "DEL", "SYM1", "SYM2", "HIMORE"].contains(tok) ? 1.48 : 1.0
+                if isBottomEn && tok == "SHIFT" { return 1.35 }
+                if isBottomEn && tok == "DEL" { return 1.65 }
+                if isBottomEn { return 1.00 }
+                if tok == "DEL" { return 1.65 }
+                return ["SHIFT", "SYM1", "SYM2", "HIMORE"].contains(tok) ? 1.35 : 1.0
             }
             let units = tokens.reduce(CGFloat(0)) { $0 + unit($1) }
             var curX = inset
@@ -321,21 +333,25 @@ final class RainbowKeyboardCanvasView: UIView {
         case .hinglish: spaceTitle = "Hinglish (EN→हि)"
         case .hindi: spaceTitle = "हिन्दी"
         }
-        let bottom: [(String, String, CGFloat)] = [
+        // Clean spacious bottom row: [?123] [ , (☺ long-press -> Emoji) ] [ === WIDE + TALL SPACE === ] [Enter]
+        // Globe shown ONLY if Apple strictly requires needsInputModeSwitchKey (hidden on Face ID iPhones!).
+        var bottom: [(String, String, CGFloat)] = [
             (page == .alpha ? "?123" : "ABC", page == .alpha ? "PAGE:SYM1" : "PAGE:ALPHA", 1.35),
-            (",", "TXT:,", 0.85),
-            ("😊", "EMOJI", 0.90),
-            (spaceTitle, "SPACE", 3.65),
-            ("🌐", "GLOBE", 0.85),
-            (settings.language == .hindi ? "।" : ".", settings.language == .hindi ? "TXT:।" : "TXT:.", 0.85),
-            (enterLabel, "ENTER", 1.45)
+            (",", "TXT:,", 1.00)
         ]
+        if showGlobeKey {
+            bottom.append(("🌐", "GLOBE", 0.85))
+            bottom.append((spaceTitle, "SPACE", 4.55))
+        } else {
+            bottom.append((spaceTitle, "SPACE", 5.40))
+        }
+        bottom.append((enterLabel, "ENTER", 1.75))
         let bUnits = bottom.reduce(CGFloat(0)) { $0 + $1.2 }
         var bx: CGFloat = 0
         for (lbl, act, u) in bottom {
             let bw = w * (u / bUnits)
             let rect = CGRect(x: bx + padX, y: curY + padY, width: bw - padX * 2, height: (h - botPad) - (curY + padY))
-            let special = !["TXT:,", "TXT:.", "TXT:।"].contains(act)
+            let special = act != "TXT:,"
             keys.append(IOSKeyDef(rect: rect, label: lbl, action: act, isSpecial: special, isLetter: false, index: idx))
             idx += 1
             bx += bw
@@ -467,11 +483,20 @@ final class RainbowKeyboardCanvasView: UIView {
         for t in touches {
             let pt = t.location(in: self)
             let hit = findKey(at: pt, useBias: true)
-            activeTouches[ObjectIdentifier(t)] = ActiveIOSTouch(key: hit, downPoint: pt, downTime: now)
+            let state = ActiveIOSTouch(key: hit, downPoint: pt, downTime: now)
+            activeTouches[ObjectIdentifier(t)] = state
             spawnSplash(at: pt, key: hit)
             if let k = hit {
                 if settings.hapticEnabled { impact.impactOccurred() }
-                if k.action == "DEL" {
+                if k.action == "TXT:," {
+                    // Dual-function comma: tap inserts ',', long-press (~0.37s) opens Emoji picker!
+                    state.commaTimer = Timer.scheduledTimer(withTimeInterval: 0.37, repeats: false) { [weak self, weak state] _ in
+                        guard let self = self, let st = state, !st.committed, !st.cursorMode else { return }
+                        st.longPressFired = true
+                        if self.settings.hapticEnabled { self.impact.impactOccurred() }
+                        self.actionDelegate?.didToggleEmoji()
+                    }
+                } else if k.action == "DEL" {
                     actionDelegate?.didDeleteChar()
                     delTimer?.invalidate()
                     delTimer = Timer.scheduledTimer(withTimeInterval: 0.36, repeats: false) { [weak self] _ in
@@ -517,8 +542,9 @@ final class RainbowKeyboardCanvasView: UIView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             guard let state = activeTouches.removeValue(forKey: ObjectIdentifier(t)) else { continue }
+            state.commaTimer?.invalidate(); state.commaTimer = nil
             if state.key?.action == "DEL" { delTimer?.invalidate(); delTimer = nil }
-            if !state.cursorMode && !state.committed, let k = state.key, k.action != "DEL" {
+            if !state.cursorMode && !state.committed && !state.longPressFired, let k = state.key, k.action != "DEL" {
                 executeAction(k)
             }
         }
@@ -527,8 +553,9 @@ final class RainbowKeyboardCanvasView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
-            if let s = activeTouches.removeValue(forKey: ObjectIdentifier(t)), s.key?.action == "DEL" {
-                delTimer?.invalidate(); delTimer = nil
+            if let s = activeTouches.removeValue(forKey: ObjectIdentifier(t)) {
+                s.commaTimer?.invalidate(); s.commaTimer = nil
+                if s.key?.action == "DEL" { delTimer?.invalidate(); delTimer = nil }
             }
         }
         setNeedsDisplay()
@@ -541,17 +568,20 @@ final class RainbowKeyboardCanvasView: UIView {
         let now = CACurrentMediaTime()
         let palette = settings.activePalette
 
-        // 1. Translucent tint letting native iOS Liquid Glass / UIBlurEffect shine behind keys.
-        let bgAlpha: CGFloat
+        // 1. Translucent tint letting native iOS 26 UIGlassEffect / UIBlurEffect shine cleanly underneath!
+        let op = max(0.15, min(0.90, CGFloat(settings.glassOpacity) / 100.0))
+        let bgColor: UIColor
         switch settings.glassPreset {
-        case .cleanMinimal: bgAlpha = 0.86
-        case .frostedBlur: bgAlpha = CGFloat(0.28 + Double(settings.glassOpacity) * 0.004)
-        case .glossyGlass: bgAlpha = CGFloat(0.38 + Double(settings.glassOpacity) * 0.004)
-        case .liquidGlass: bgAlpha = CGFloat(0.24 + Double(settings.glassOpacity) * 0.004)
+        case .cleanMinimal: bgColor = UIColor.fromHex(0x111422, alpha: 0.92)
+        case .midnightDarkGlass: bgColor = UIColor.fromHex(0x101526, alpha: 0.36 + op * 0.48)
+        case .frostedBlur: bgColor = UIColor.fromHex(0xCFE0F8, alpha: 0.22 + op * 0.36)
+        case .glossyCrystal: bgColor = UIColor.fromHex(0xE8F1FF, alpha: 0.12 + op * 0.26)
+        case .rainbowWaveGlass: bgColor = UIColor.fromHex(settings.theme.bgBaseHex, alpha: 0.22 + op * 0.38)
+        case .liquidGlass: bgColor = UIColor.fromHex(0xDCEBFF, alpha: 0.16 + op * 0.32)
         }
-        ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex, alpha: bgAlpha).cgColor)
+        ctx.setFillColor(bgColor.cgColor)
         ctx.fill(bounds)
-        if settings.animationsEnabled && settings.animBgMotion {
+        if settings.glassPreset == .rainbowWaveGlass && settings.animationsEnabled && settings.animBgMotion {
             drawAtmosphere(ctx, w: w, h: h, palette: palette)
         }
 
@@ -713,7 +743,8 @@ final class RainbowKeyboardCanvasView: UIView {
         let r = min(settings.keyCornerRadius, min(k.rect.width, k.rect.height) * 0.44)
         let path = UIBezierPath(roundedRect: k.rect, cornerRadius: r)
         let isMutedSpecial = k.isSpecial && k.action != "ENTER" && k.action != "SPACE" && !(k.action == "SHIFT" && shiftState != .off)
-        let glassOp = max(0.25, min(1.0, CGFloat(settings.glassOpacity) / 100.0))
+        let isActionKey = k.action == "ENTER"
+        let glassOp = max(0.15, min(0.90, CGFloat(settings.glassOpacity) / 100.0))
         let gloss = max(0.0, min(1.0, CGFloat(settings.glossIntensity) / 100.0))
 
         ctx.saveGState()
@@ -733,6 +764,50 @@ final class RainbowKeyboardCanvasView: UIView {
             ctx.setLineWidth(0.75)
             ctx.addPath(path.cgPath); ctx.strokePath()
             textColor = .white
+        } else if settings.glassPreset != .rainbowWaveGlass {
+            // Native Apple iOS Liquid Glass / Frosted Blur / Glossy Crystal / Midnight Dark Glass keycaps!
+            let isDarkGlass = settings.glassPreset == .midnightDarkGlass
+            let lip = UIBezierPath(roundedRect: k.rect.offsetBy(dx: 0, dy: 2.0), cornerRadius: r)
+            ctx.setFillColor(UIColor.black.withAlphaComponent(0.28).cgColor)
+            ctx.addPath(lip.cgPath); ctx.fillPath()
+
+            let topC: UIColor
+            let botC: UIColor
+            if isActionKey {
+                topC = UIColor.fromHex(isDarkGlass ? 0x3E68E6 : 0x3D9BFF, alpha: 0.68 + glassOp * 0.26)
+                botC = UIColor.fromHex(isDarkGlass ? 0x213C9E : 0x1766E0, alpha: 0.76 + glassOp * 0.20)
+            } else if isDarkGlass {
+                topC = UIColor.fromHex(isMutedSpecial ? 0x1E2438 : 0x313954, alpha: 0.44 + glassOp * 0.46)
+                botC = UIColor.fromHex(isMutedSpecial ? 0x121626 : 0x1E253A, alpha: 0.52 + glassOp * 0.42)
+            } else if settings.glassPreset == .frostedBlur {
+                topC = UIColor.fromHex(isMutedSpecial ? 0x9EB0CC : 0xF2F6FF, alpha: 0.46 + glassOp * 0.46)
+                botC = UIColor.fromHex(isMutedSpecial ? 0x7B8FAF : 0xD0DBEE, alpha: 0.42 + glassOp * 0.44)
+            } else if settings.glassPreset == .glossyCrystal {
+                topC = UIColor.white.withAlphaComponent(0.28 + glassOp * 0.46)
+                botC = UIColor.fromHex(0xCAD8F0, alpha: 0.20 + glassOp * 0.42)
+            } else {
+                topC = UIColor.fromHex(isMutedSpecial ? 0xBCCCE6 : 0xF7FAFF, alpha: min(0.94, 0.38 + glassOp * 0.46 + (isPressed ? 0.16 : 0)))
+                botC = UIColor.fromHex(isMutedSpecial ? 0x8599BC : 0xD6E3F7, alpha: min(0.90, 0.29 + glassOp * 0.42 + (isPressed ? 0.10 : 0)))
+            }
+            ctx.saveGState()
+            ctx.addPath(path.cgPath); ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topC.cgColor, botC.cgColor] as CFArray, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.maxY), options: [])
+            }
+            // Curved top specular sheen (38-48% scaled by glossIntensity)
+            if gloss > 0.04 {
+                let sheenH = k.rect.height * (settings.glassPreset == .glossyCrystal ? 0.48 : 0.39)
+                let topA = (isPressed ? 0.78 : (settings.glassPreset == .glossyCrystal ? 0.72 : 0.56)) * gloss
+                if let sg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent(topA).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(sg, start: CGPoint(x: 0, y: k.rect.minY), end: CGPoint(x: 0, y: k.rect.minY + sheenH), options: [])
+                }
+            }
+            ctx.restoreGState()
+
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.96 : (isDarkGlass ? 0.46 : 0.74) * (0.45 + 0.55 * gloss)).cgColor)
+            ctx.setLineWidth(isPressed ? 1.3 : 0.88)
+            ctx.addPath(path.cgPath); ctx.strokePath()
+            textColor = (isActionKey || isDarkGlass) ? .white : UIColor.fromHex(0x0E1324)
         } else {
             switch settings.keyColorMode {
             case .distinctFill:
@@ -740,36 +815,29 @@ final class RainbowKeyboardCanvasView: UIView {
                 ctx.setFillColor(UIColor.black.withAlphaComponent(0.38).cgColor)
                 ctx.addPath(lip.cgPath); ctx.fillPath()
 
-                let baseFill = isMutedSpecial ? RainbowColorEngine.lerp(UIColor.fromHex(0x1B203B), col, t: isPressed ? 0.45 : 0.16)
-                    : (settings.glassPreset == .frostedBlur ? RainbowColorEngine.lerp(col, .white, t: 0.18) : col)
-                let fillA = (settings.glassPreset == .frostedBlur ? 0.42 : 0.54) + glassOp * 0.36
-                ctx.setFillColor(baseFill.withAlphaComponent(min(0.95, fillA)).cgColor)
+                let baseFill = isMutedSpecial ? RainbowColorEngine.lerp(UIColor.fromHex(0x1B203B), col, t: isPressed ? 0.45 : 0.16) : col
+                ctx.setFillColor(baseFill.withAlphaComponent(min(0.92, 0.46 + glassOp * 0.44)).cgColor)
                 ctx.addPath(path.cgPath); ctx.fillPath()
 
-                // Curved liquid specular sheen (top 38-46% scaled by glossIntensity)
                 if gloss > 0.04 {
-                    let sheenH = k.rect.height * (settings.glassPreset == .glossyGlass ? 0.46 : 0.39)
+                    let sheenH = k.rect.height * 0.40
                     let sheenRect = CGRect(x: k.rect.minX + 1.5, y: k.rect.minY + 1.2, width: k.rect.width - 3, height: sheenH)
                     let sheenPath = UIBezierPath(roundedRect: sheenRect, cornerRadius: r * 0.8)
                     ctx.saveGState()
                     ctx.addPath(sheenPath.cgPath); ctx.clip()
-                    let topA = (isPressed ? 0.62 : (settings.glassPreset == .glossyGlass ? 0.52 : 0.40)) * gloss
-                    if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                             colors: [UIColor.white.withAlphaComponent(topA).cgColor, UIColor.clear.cgColor] as CFArray,
-                                             locations: [0, 1]) {
+                    if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor.white.withAlphaComponent(0.45 * gloss).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
                         ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: sheenRect.minY), end: CGPoint(x: 0, y: sheenRect.maxY), options: [])
                     }
                     ctx.restoreGState()
                 }
 
-                // Fine 0.85pt luminous refractive rim
                 ctx.setStrokeColor(UIColor.white.withAlphaComponent(isPressed ? 0.95 : (0.38 + 0.35 * gloss)).cgColor)
                 ctx.setLineWidth(isPressed ? 1.35 : 0.85)
                 ctx.addPath(path.cgPath); ctx.strokePath()
                 textColor = isMutedSpecial ? .white : RainbowColorEngine.contrastText(on: baseFill)
 
             case .glowGlass:
-                ctx.setFillColor(UIColor.fromHex(0x0A0D1E, alpha: 0.46 + glassOp * 0.38).cgColor)
+                ctx.setFillColor(UIColor.fromHex(0x0A0D1E, alpha: 0.44 + glassOp * 0.38).cgColor)
                 ctx.addPath(path.cgPath); ctx.fillPath()
                 ctx.setFillColor(col.withAlphaComponent((isMutedSpecial ? 0.18 : 0.28) + flashStr * 0.38).cgColor)
                 ctx.addPath(path.cgPath); ctx.fillPath()
@@ -779,7 +847,7 @@ final class RainbowKeyboardCanvasView: UIView {
                 textColor = .white
 
             case .neonOutline:
-                ctx.setFillColor((flashStr > 0.3 ? col.withAlphaComponent(0.45 + flashStr * 0.4) : UIColor.fromHex(0x060711, alpha: 0.55 + glassOp * 0.32)).cgColor)
+                ctx.setFillColor((flashStr > 0.3 ? col.withAlphaComponent(0.45 + flashStr * 0.4) : UIColor.fromHex(0x060711, alpha: 0.52 + glassOp * 0.32)).cgColor)
                 ctx.addPath(path.cgPath); ctx.fillPath()
                 ctx.setStrokeColor(col.withAlphaComponent(0.42 + flashStr * 0.4).cgColor)
                 ctx.setLineWidth(3.6)
@@ -799,6 +867,15 @@ final class RainbowKeyboardCanvasView: UIView {
         ]
         let sz = (k.label as NSString).size(withAttributes: attrs)
         (k.label as NSString).draw(at: CGPoint(x: k.rect.midX - sz.width / 2, y: k.rect.midY - sz.height / 2), withAttributes: attrs)
+
+        // Subtle ☺ emoji long-press hint on dual-function comma key
+        if k.action == "TXT:," {
+            let hAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 9.5, weight: .bold),
+                .foregroundColor: textColor.withAlphaComponent(0.75)
+            ]
+            ("☺" as NSString).draw(at: CGPoint(x: k.rect.maxX - 12, y: k.rect.minY + 3), withAttributes: hAttrs)
+        }
         ctx.restoreGState()
     }
 }

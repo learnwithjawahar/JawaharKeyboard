@@ -258,4 +258,28 @@ class KeyboardEnginesTest {
         assertTrue(!quietState.needsFrameLoop(hasTransientEffects = false))
         assertTrue(quietState.needsFrameLoop(hasTransientEffects = true))
     }
+
+    @Test
+    fun bottomRowBackspaceAndLiquidGlassThemesVerified() {
+        // Bottom row must contain ONLY [?123], [, (long-press Emoji)], [Wide+Tall SPACE], [Enter]
+        assertEquals(listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER"), KeyboardGeometry.bottomRowTokens)
+        assertTrue(!KeyboardGeometry.bottomRowTokens.contains("LANG"))
+        assertTrue(!KeyboardGeometry.bottomRowTokens.contains("EMOJI"))
+        assertTrue(!KeyboardGeometry.bottomRowTokens.contains("TXT:."))
+
+        // Enlarged Backspace (1.55x-1.75x) & Spacebar (50%-58% width, taller height weight)
+        assertTrue(KeyboardGeometry.BACKSPACE_UNITS in 1.55f..1.75f)
+        val spaceRatio = KeyboardGeometry.BOTTOM_SPACE_UNITS / KeyboardGeometry.BOTTOM_ROW_TOTAL_UNITS
+        assertTrue(spaceRatio in 0.50f..0.58f)
+        assertTrue(KeyboardGeometry.BOTTOM_ROW_HEIGHT_WEIGHT >= 1.15f)
+
+        // All 6 Glass themes present & Liquid Glass is active default with spec slider defaults
+        assertEquals(6, GlassPreset.values().size)
+        val defaults = KeyboardSettings()
+        assertEquals(GlassPreset.LIQUID_GLASS, defaults.glassPreset)
+        assertEquals(75, defaults.blurStrength)
+        assertEquals(55, defaults.glassOpacity)
+        assertEquals(80, defaults.glossIntensity)
+        assertTrue(defaults.doubleSpacePeriod)
+    }
 }

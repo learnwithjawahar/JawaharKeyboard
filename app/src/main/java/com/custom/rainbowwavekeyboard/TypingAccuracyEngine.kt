@@ -60,6 +60,22 @@ data class AnimationState(
     }
 }
 
+/** Shared ergonomic keyboard proportions verified by JVM unit tests (Android & iOS mirror). */
+object KeyboardGeometry {
+    const val SHIFT_UNITS = 1.35f
+    const val LETTER_UNITS = 1.00f
+    const val BACKSPACE_UNITS = 1.65f // 1.65x standard letter key width
+
+    const val BOTTOM_SYM_UNITS = 1.35f
+    const val BOTTOM_COMMA_UNITS = 1.00f
+    const val BOTTOM_SPACE_UNITS = 5.40f // 56.8% of bottom row (9.50u total)
+    const val BOTTOM_ENTER_UNITS = 1.75f
+    const val BOTTOM_ROW_TOTAL_UNITS = BOTTOM_SYM_UNITS + BOTTOM_COMMA_UNITS + BOTTOM_SPACE_UNITS + BOTTOM_ENTER_UNITS
+    const val BOTTOM_ROW_HEIGHT_WEIGHT = 1.22f // noticeably taller than 1.0f letter rows (+8-11dp)
+
+    val bottomRowTokens: List<String> = listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER")
+}
+
 /**
  * Shared pure-Kotlin precision touch resolver + QWERTY coordinate map modeled after
  * HeliBoard / LatinIME PointerTracker & ProximityInfo to stop adjacent-key mistypes (M <-> N).
@@ -70,12 +86,12 @@ object TypingAccuracyEngine {
      * Calibrated 2D QWERTY centers matching our ergonomic row geometry:
      * Row 0 (Q-P): 10 x 1.00u
      * Row 1 (A-L): 9 x 1.00u with 0.50u side inset
-     * Row 2 (Z-M): 1.43u SHIFT | 7 x 1.02u | 1.43u DEL (exact 10.00u)
+     * Row 2 (Z-M): 1.35u SHIFT | 7 x 1.00u | 1.65u DEL (exact 10.00u)
      */
     val qwertyCoords: Map<Char, Pair<Float, Float>> = buildMap {
         "qwertyuiop".forEachIndexed { i, c -> put(c, ((i + 0.5f) / 10f) to 0.17f) }
         "asdfghjkl".forEachIndexed { i, c -> put(c, (0.05f + (i + 0.5f) * 0.90f / 9f) to 0.50f) }
-        "zxcvbnm".forEachIndexed { i, c -> put(c, (0.143f + (i + 0.5f) * 0.714f / 7f) to 0.83f) }
+        "zxcvbnm".forEachIndexed { i, c -> put(c, (0.135f + (i + 0.5f) * 0.700f / 7f) to 0.83f) }
     }
 
     fun keyDistance(a: Char, b: Char): Float {

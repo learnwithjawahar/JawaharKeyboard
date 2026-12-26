@@ -20,7 +20,7 @@ final class WordAndGrammarEngine {
         var map: [Character: (CGFloat, CGFloat)] = [:]
         for (i, c) in "qwertyuiop".enumerated() { map[c] = ((CGFloat(i) + 0.5) / 10.0, 0.17) }
         for (i, c) in "asdfghjkl".enumerated() { map[c] = (0.05 + (CGFloat(i) + 0.5) * 0.90 / 9.0, 0.50) }
-        for (i, c) in "zxcvbnm".enumerated() { map[c] = (0.143 + (CGFloat(i) + 0.5) * 0.714 / 7.0, 0.83) }
+        for (i, c) in "zxcvbnm".enumerated() { map[c] = (0.135 + (CGFloat(i) + 0.5) * 0.700 / 7.0, 0.83) }
         return map
     }()
 

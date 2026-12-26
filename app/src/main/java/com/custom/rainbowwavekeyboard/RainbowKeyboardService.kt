@@ -9,6 +9,7 @@ import android.graphics.LinearGradient
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
@@ -129,7 +131,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(settings.theme.bgBase)
+            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -138,11 +140,11 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
         val top = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (54 * d).toInt())
-            setBackgroundColor(0xFF070815.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val glowDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (2f * d).toInt().coerceAtLeast(2))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1f * d).toInt().coerceAtLeast(1))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x33FFFFFF, 0x88FFFFFF.toInt(), 0x33FFFFFF))
         }
 
         val tScroll = HorizontalScrollView(this).apply {
@@ -203,10 +205,10 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         stack.addView(thPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(qsPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Branding footer centered cleanly between Android 17's ⌄ and 🌐 icons.
+        // Branding footer — translucent so behind-keyboard frosted blur spans edge-to-edge!
         val footer = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (28 * d).toInt())
-            setBackgroundColor(settings.theme.bgBase)
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val brandTv = TextView(this).apply {
             text = "Made by Jawahar with ❤"
@@ -362,6 +364,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        applyBackdropBlur()
         clipboardStore.capturePrimaryClip()
         refreshSuggestionsBar()
     }
@@ -370,24 +373,64 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     private fun applyBackdropBlur() {
         val bv = backdropView ?: return
-        bv.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
-        val radius = (settings.blurStrength / 100f) * 34f
+        val isGlass = settings.glassPreset != GlassPreset.CLEAN_MINIMAL
+        val isRainbow = settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS
+        val blurNorm = (settings.blurStrength / 100f).coerceIn(0f, 1f)
+        val radius = blurNorm * 40f
+
+        bv.background = when {
+            isRainbow -> GradientDrawable(GradientDrawable.Orientation.TL_BR, settings.activePalette())
+            settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0x881A2238.toInt(), 0x770E1322.toInt(), 0x991C2742.toInt())
+            )
+            else -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0x55DCEBFF, 0x337EA2D6, 0x44C8DCF8)
+            )
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bv.setRenderEffect(
-                if (radius >= 1f && settings.glassPreset != GlassPreset.CLEAN_MINIMAL) {
-                    RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-                } else null
+                if (radius >= 1f && isGlass) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
             )
-            bv.alpha = if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) 0.18f else 0.72f
+            bv.alpha = if (!isGlass) 0f else if (isRainbow) 0.55f else (0.35f + blurNorm * 0.45f)
         } else {
-            bv.alpha = if (settings.glassPreset == GlassPreset.CLEAN_MINIMAL) 0.18f else (0.35f + (settings.blurStrength / 100f) * 0.35f)
+            bv.alpha = if (!isGlass) 0f else (0.28f + blurNorm * 0.42f)
+        }
+
+        // Unblock real behind-keyboard transparency & Android 12+ cross-window blur!
+        runCatching {
+            window?.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val blurPx = if (!isGlass) 0 else (blurNorm * 56f).toInt().coerceIn(0, 64)
+                    if (blurPx > 0) {
+                        addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    } else {
+                        clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    }
+                    attributes = attributes.apply { blurBehindRadius = blurPx }
+                    setBackgroundBlurRadius(blurPx)
+                }
+            }
         }
     }
 
     private fun applyThemeChrome() {
-        rootContainer?.setBackgroundColor(settings.theme.bgBase)
-        footerBar?.setBackgroundColor(settings.theme.bgBase)
-        topGlowDivider?.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
+        val topTint = when (settings.glassPreset) {
+            GlassPreset.CLEAN_MINIMAL -> 0xEE111422.toInt()
+            GlassPreset.MIDNIGHT_DARK_GLASS -> 0x66121726
+            GlassPreset.RAINBOW_WAVE_GLASS -> 0x44121528
+            else -> 0x30DCEBFF
+        }
+        rootContainer?.setBackgroundColor(topTint)
+        footerBar?.setBackgroundColor(Color.TRANSPARENT)
+        topGlowDivider?.background = if (settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS) {
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
+        } else {
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x28FFFFFF, 0x99FFFFFF.toInt(), 0x28FFFFFF))
+        }
         applyBackdropBlur()
         applyFooterRainbowShader()
         panelStack?.layoutParams = panelStack?.layoutParams?.apply {
@@ -1548,7 +1591,74 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             box.addView(hs)
         }
 
-        addSection("Theme Palette (Fire Burn, Space Galaxy, Matrix & more)")
+        addSection("✨ Glass & Blur Themes (Default: Liquid Glass)")
+        val gGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        GlassPreset.values().toList().chunked(2).forEach { pair ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { idx, gp ->
+                val sel = settings.glassPreset == gp
+                val card = TextView(this).apply {
+                    text = if (sel) "✓ ${gp.label}\n${gp.subtitle}" else "${gp.label}\n${gp.subtitle}"
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER_VERTICAL
+                    typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(Color.WHITE)
+                    setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt())
+                    background = pillDrawable(
+                        if (sel) 0x882E7DFF.toInt() else 0x33FFFFFF,
+                        if (sel) Color.WHITE else 0x66FFFFFF,
+                        12f
+                    )
+                    setOnClickListener {
+                        settings = settings.copy(glassPreset = gp)
+                        persistAndApplySettings()
+                        refreshThemePanel()
+                    }
+                }
+                line.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx == 0) marginEnd = (6 * d).toInt()
+                })
+            }
+            gGrid.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (6 * d).toInt()
+            })
+        }
+        box.addView(gGrid)
+
+        fun addLiveSlider(label: String, value: Int, minVal: Int, maxVal: Int, onChange: (Int) -> Unit) {
+            val tv = TextView(this).apply {
+                text = "$label: $value%"
+                textSize = 11.5f
+                setTextColor(0xFFDCE4FA.toInt())
+            }
+            val sb = android.widget.SeekBar(this).apply {
+                max = maxVal - minVal
+                progress = (value - minVal).coerceIn(0, max)
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                        val v = minVal + p
+                        tv.text = "$label: $v%"
+                        if (fromUser) onChange(v)
+                    }
+                    override fun onStartTrackingTouch(s: android.widget.SeekBar?) = Unit
+                    override fun onStopTrackingTouch(s: android.widget.SeekBar?) = Unit
+                })
+            }
+            box.addView(tv)
+            box.addView(sb)
+        }
+
+        addLiveSlider("Blur Intensity", settings.blurStrength, 0, 100) {
+            settings = settings.copy(blurStrength = it); persistAndApplySettings()
+        }
+        addLiveSlider("Frosted Opacity", settings.glassOpacity, 15, 90) {
+            settings = settings.copy(glassOpacity = it); persistAndApplySettings()
+        }
+        addLiveSlider("Liquid Gloss / Rim Shine", settings.glossIntensity, 0, 100) {
+            settings = settings.copy(glossIntensity = it); persistAndApplySettings()
+        }
+
+        addSection("Rainbow Palette (for Rainbow Glass)")
         addChipRow(KbTheme.values().map { it.label to it }, settings.theme) { t ->
             settings = settings.copy(theme = t)
             persistAndApplySettings()

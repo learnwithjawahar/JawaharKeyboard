@@ -171,11 +171,13 @@ enum class KeyColorMode(val label: String) {
     NEON_OUTLINE("Neon Border")
 }
 
-enum class GlassPreset(val label: String) {
-    LIQUID_GLASS("Liquid Glass"),
-    FROSTED_BLUR("Frosted Blur"),
-    GLOSSY_GLASS("Glossy Glass"),
-    CLEAN_MINIMAL("Clean Minimal")
+enum class GlassPreset(val label: String, val subtitle: String) {
+    LIQUID_GLASS("Liquid Glass", "Frosted + Blur + Specular"),
+    FROSTED_BLUR("Frosted Blur", "Heavy matte frosted glass"),
+    GLOSSY_CRYSTAL("Glossy Crystal", "High-shine clear glass"),
+    RAINBOW_WAVE_GLASS("Rainbow Glass", "Frosted liquid rainbow tint"),
+    MIDNIGHT_DARK_GLASS("Midnight Glass", "Dark smoky + silver rims"),
+    CLEAN_MINIMAL("Clean Minimal", "Flat zero-blur modern")
 }
 
 enum class SplashStyle(val label: String) {
@@ -232,10 +234,10 @@ data class KeyboardSettings(
     val language: KeyboardLang = KeyboardLang.ENGLISH,
     val englishDialect: EnglishDialect = EnglishDialect.US,
     val fontStyle: FontStyle = FontStyle.NORMAL,
-    // Frosted Liquid Glass & Blur styling
+    // Frosted Liquid Glass & Blur styling (default active on fresh install & upgrade!)
     val glassPreset: GlassPreset = GlassPreset.LIQUID_GLASS,
-    val blurStrength: Int = 65,
-    val glassOpacity: Int = 78,
+    val blurStrength: Int = 75,
+    val glassOpacity: Int = 55,
     val glossIntensity: Int = 80,
     // Complete animation controls (master OFF truly stops all loops)
     val animationsEnabled: Boolean = true,
@@ -260,7 +262,7 @@ data class KeyboardSettings(
 }
 
 object KeyboardConfigStore {
-    private const val PREFS = "rainbow_kb_prefs_v2"
+    private const val PREFS = "rainbow_kb_prefs_v3" // Auto-activates Liquid Glass default on upgrade!
     private const val K_THEME = "theme"
     private const val K_CUSTOM_COLORS = "custom_colors"
     private const val K_WAVE_STYLE = "wave_style"
@@ -360,8 +362,8 @@ object KeyboardConfigStore {
             englishDialect = readEnum(K_DIALECT, EnglishDialect.US, EnglishDialect.values()),
             fontStyle = readEnum(K_FONT, FontStyle.NORMAL, FontStyle.values()),
             glassPreset = readEnum(K_GLASS_PRESET, GlassPreset.LIQUID_GLASS, GlassPreset.values()),
-            blurStrength = p.getInt(K_BLUR_STRENGTH, 65).coerceIn(0, 100),
-            glassOpacity = p.getInt(K_GLASS_OPACITY, 78).coerceIn(25, 100),
+            blurStrength = p.getInt(K_BLUR_STRENGTH, 75).coerceIn(0, 100),
+            glassOpacity = p.getInt(K_GLASS_OPACITY, 55).coerceIn(15, 90),
             glossIntensity = p.getInt(K_GLOSS_INTENSITY, 80).coerceIn(0, 100),
             animationsEnabled = p.getBoolean(K_ANIM_MASTER, true),
             animWaveRipple = p.getBoolean(K_ANIM_WAVE, true),

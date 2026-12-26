@@ -114,13 +114,25 @@ enum KeyColorMode: String, CaseIterable, Codable {
 }
 
 enum GlassPreset: String, CaseIterable, Codable {
-    case liquidGlass, frostedBlur, glossyGlass, cleanMinimal
+    case liquidGlass, frostedBlur, glossyCrystal, rainbowWaveGlass, midnightDarkGlass, cleanMinimal
     var label: String {
         switch self {
         case .liquidGlass: return "Liquid Glass"
         case .frostedBlur: return "Frosted Blur"
-        case .glossyGlass: return "Glossy Glass"
+        case .glossyCrystal: return "Glossy Crystal"
+        case .rainbowWaveGlass: return "Rainbow Glass"
+        case .midnightDarkGlass: return "Midnight Glass"
         case .cleanMinimal: return "Clean Minimal"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .liquidGlass: return "Frosted + Blur + Specular"
+        case .frostedBlur: return "Heavy matte frosted glass"
+        case .glossyCrystal: return "High-shine clear glass"
+        case .rainbowWaveGlass: return "Frosted liquid rainbow"
+        case .midnightDarkGlass: return "Dark smoky + silver rims"
+        case .cleanMinimal: return "Flat zero-blur modern"
         }
     }
 }
@@ -289,10 +301,10 @@ struct KeyboardSettings: Codable, Equatable {
     var language: KeyboardLang = .english
     var englishDialect: EnglishDialect = .us
     var fontStyle: FontStyle = .normal
-    // Liquid Glass & Frosted Blur controls
+    // Liquid Glass & Frosted Blur controls (default active on fresh install & upgrade)
     var glassPreset: GlassPreset = .liquidGlass
-    var blurStrength: Int = 65
-    var glassOpacity: Int = 78
+    var blurStrength: Int = 75
+    var glassOpacity: Int = 55
     var glossIntensity: Int = 80
     // Complete animation controls (master OFF truly stops CADisplayLink)
     var animationsEnabled: Bool = true
@@ -315,7 +327,7 @@ struct KeyboardSettings: Codable, Equatable {
 
 final class KeyboardConfigStore {
     static let appGroup = "group.com.richainfotech.jawaharkeyboard"
-    private static let keySettings = "jawahar_kb_settings_v2"
+    private static let keySettings = "jawahar_kb_settings_v3" // Auto-activates Liquid Glass default on upgrade!
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard

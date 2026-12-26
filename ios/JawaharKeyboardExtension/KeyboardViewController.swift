@@ -50,7 +50,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             self.didToggleLanguage(vals[(idx + 1) % vals.count])
         }, for: .touchUpInside)
 
-        settingsButton.setTitle("⚙", for: .normal)
+        settingsButton.setTitle("🎨", for: .normal)
         settingsButton.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .bold)
         settingsButton.setTitleColor(.white, for: .normal)
         settingsButton.backgroundColor = UIColor.white.withAlphaComponent(0.18)
@@ -72,6 +72,7 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         headerRow.addArrangedSubview(settingsButton)
 
         canvas.settings = settings
+        canvas.showGlobeKey = needsInputModeSwitchKey
         canvas.actionDelegate = self
         canvas.borderTieProvider = { [weak self] a, b in
             guard let self = self else { return 0 }
@@ -147,7 +148,10 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         settings = KeyboardConfigStore.load()
+        view.backgroundColor = .clear
+        inputView?.backgroundColor = .clear
         applyBackdropMaterial()
+        canvas.showGlobeKey = needsInputModeSwitchKey
         canvas.settings = settings
         canvas.startLoop()
         heightConstraint?.constant = max(165, min(330, CGFloat(236 * settings.heightPercent / 100)))
@@ -156,16 +160,19 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     }
 
     private func applyBackdropMaterial() {
-        if #available(iOS 26.0, *), settings.glassPreset == .liquidGlass || settings.glassPreset == .glossyGlass {
-            let effect = UIGlassEffect(style: settings.glassPreset == .glossyGlass ? .clear : .regular)
+        if #available(iOS 26.0, *),
+           settings.glassPreset == .liquidGlass || settings.glassPreset == .glossyCrystal || settings.glassPreset == .rainbowWaveGlass {
+            let effect = UIGlassEffect(style: settings.glassPreset == .glossyCrystal ? .clear : .regular)
             backdropBlurView.effect = effect
         } else if settings.glassPreset == .cleanMinimal {
             backdropBlurView.effect = nil
+        } else if settings.glassPreset == .midnightDarkGlass {
+            backdropBlurView.effect = UIBlurEffect(style: .systemThinMaterialDark)
         } else {
-            backdropBlurView.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+            backdropBlurView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
         }
         backdropBlurView.alpha = settings.glassPreset == .cleanMinimal
-            ? 0.16
+            ? 0.14
             : CGFloat(0.45 + Double(settings.blurStrength) * 0.005)
     }
 
@@ -232,29 +239,36 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
         header.textColor = UIColor.fromHex(0x00E5FF)
         quickStack.addArrangedSubview(header)
 
-        // Glass Preset chips
-        let gRow = UIStackView()
-        gRow.axis = .horizontal
-        gRow.spacing = 4
-        gRow.distribution = .fillEqually
-        for preset in GlassPreset.allCases {
-            let sel = settings.glassPreset == preset
-            let b = UIButton(type: .system)
-            b.setTitle(preset.label.replacingOccurrences(of: " Glass", with: ""), for: .normal)
-            b.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .bold)
-            b.setTitleColor(sel ? .black : .white, for: .normal)
-            b.backgroundColor = sel ? UIColor.fromHex(0x00E5FF) : UIColor.white.withAlphaComponent(0.14)
-            b.layer.cornerRadius = 9
-            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            b.addAction(UIAction { [weak self] _ in
-                guard let self = self else { return }
-                var n = self.settings; n.glassPreset = preset
-                self.saveAndApplySettings(n)
-                self.rebuildQuickSettings()
-            }, for: .touchUpInside)
-            gRow.addArrangedSubview(b)
+        // Visual 2-column Glass Theme Picker (all 6 themes!)
+        let pairs = stride(from: 0, to: GlassPreset.allCases.count, by: 2).map {
+            Array(GlassPreset.allCases[$0..<min($0 + 2, GlassPreset.allCases.count)])
         }
-        quickStack.addArrangedSubview(gRow)
+        for pair in pairs {
+            let gRow = UIStackView()
+            gRow.axis = .horizontal
+            gRow.spacing = 6
+            gRow.distribution = .fillEqually
+            for preset in pair {
+                let sel = settings.glassPreset == preset
+                let b = UIButton(type: .system)
+                b.setTitle(sel ? "✓ \(preset.label)" : preset.label, for: .normal)
+                b.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+                b.setTitleColor(sel ? .black : .white, for: .normal)
+                b.backgroundColor = sel ? UIColor.fromHex(0x00E5FF) : UIColor.white.withAlphaComponent(0.16)
+                b.layer.cornerRadius = 10
+                b.layer.borderWidth = sel ? 1.5 : 0.8
+                b.layer.borderColor = (sel ? UIColor.white : UIColor.white.withAlphaComponent(0.32)).cgColor
+                b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+                b.addAction(UIAction { [weak self] _ in
+                    guard let self = self else { return }
+                    var n = self.settings; n.glassPreset = preset
+                    self.saveAndApplySettings(n)
+                    self.rebuildQuickSettings()
+                }, for: .touchUpInside)
+                gRow.addArrangedSubview(b)
+            }
+            quickStack.addArrangedSubview(gRow)
+        }
 
         addToggle("Enable Animations (Master)", isOn: settings.animationsEnabled) { [weak self] v in
             guard let self = self else { return }
@@ -286,15 +300,15 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
                 var n = self.settings; n.animIntensity = Int(v); self.saveAndApplySettings(n)
             }
         }
-        addSlider("Blur Strength (\(settings.blurStrength)%)", value: Float(settings.blurStrength), minVal: 0, maxVal: 100) { [weak self] v in
+        addSlider("Blur Intensity (\(settings.blurStrength)%)", value: Float(settings.blurStrength), minVal: 0, maxVal: 100) { [weak self] v in
             guard let self = self else { return }
             var n = self.settings; n.blurStrength = Int(v); self.saveAndApplySettings(n)
         }
-        addSlider("Glass Opacity (\(settings.glassOpacity)%)", value: Float(settings.glassOpacity), minVal: 25, maxVal: 100) { [weak self] v in
+        addSlider("Frosted Opacity (\(settings.glassOpacity)%)", value: Float(settings.glassOpacity), minVal: 15, maxVal: 90) { [weak self] v in
             guard let self = self else { return }
             var n = self.settings; n.glassOpacity = Int(v); self.saveAndApplySettings(n)
         }
-        addSlider("Gloss / Refraction (\(settings.glossIntensity)%)", value: Float(settings.glossIntensity), minVal: 0, maxVal: 100) { [weak self] v in
+        addSlider("Liquid Gloss / Rim Shine (\(settings.glossIntensity)%)", value: Float(settings.glossIntensity), minVal: 0, maxVal: 100) { [weak self] v in
             guard let self = self else { return }
             var n = self.settings; n.glossIntensity = Int(v); self.saveAndApplySettings(n)
         }

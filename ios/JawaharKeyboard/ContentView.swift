@@ -121,10 +121,59 @@ struct ContentView: View {
                         .foregroundStyle(paletteGradient)
                         .padding(.vertical, 5)
                 }
-                .background(Color(red: 0.06, green: 0.075, blue: 0.145))
+                .background(
+                    LinearGradient(
+                        colors: settings.glassPreset == .midnightDarkGlass
+                            ? [Color(red: 0.08, green: 0.11, blue: 0.18), Color(red: 0.16, green: 0.21, blue: 0.34)]
+                            : (settings.glassPreset == .cleanMinimal
+                                ? [Color(red: 0.07, green: 0.08, blue: 0.15), Color(red: 0.07, green: 0.08, blue: 0.15)]
+                                : [Color(red: 0.24, green: 0.39, blue: 0.65), Color(red: 0.48, green: 0.30, blue: 0.66), Color(red: 0.12, green: 0.50, blue: 0.64)]),
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(paletteGradient, lineWidth: 1.2))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.65), lineWidth: 1.2))
                 .padding(.horizontal, 12)
+
+                // Unmissable Visual Theme Selector Gallery right on Home Screen (Top Section)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(GlassPreset.allCases, id: \.self) { gp in
+                            let sel = settings.glassPreset == gp
+                            let isDark = (gp == .midnightDarkGlass || gp == .cleanMinimal || gp == .rainbowWaveGlass)
+                            Button {
+                                var n = settings; n.glassPreset = gp; update(n)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(sel ? "✓ \(gp.label)" : gp.label)
+                                        .font(.system(size: 11.5, weight: .heavy))
+                                        .foregroundColor(isDark ? .white : Color(red: 0.06, green: 0.08, blue: 0.15))
+                                        .lineLimit(1)
+                                    Text(gp.subtitle)
+                                        .font(.system(size: 9.5))
+                                        .foregroundColor(isDark ? Color.white.opacity(0.8) : Color(red: 0.12, green: 0.16, blue: 0.26).opacity(0.8))
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 122, alignment: .leading)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .background(
+                                    LinearGradient(
+                                        colors: gp == .liquidGlass ? [Color(red: 0.86, green: 0.92, blue: 1.0), Color(red: 0.48, green: 0.62, blue: 0.85)]
+                                            : gp == .frostedBlur ? [Color(red: 0.92, green: 0.95, blue: 1.0), Color(red: 0.62, green: 0.71, blue: 0.84)]
+                                            : gp == .glossyCrystal ? [Color.white, Color(red: 0.51, green: 0.69, blue: 0.95)]
+                                            : gp == .rainbowWaveGlass ? [Color.pink, Color.cyan]
+                                            : gp == .midnightDarkGlass ? [Color(red: 0.16, green: 0.19, blue: 0.28), Color(red: 0.05, green: 0.06, blue: 0.13)]
+                                            : [Color(red: 0.12, green: 0.14, blue: 0.25), Color(red: 0.07, green: 0.09, blue: 0.16)],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing
+                                    )
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(sel ? Color.white : Color.white.opacity(0.35), lineWidth: sel ? 2.2 : 1))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
 
                 // Tabs
                 HStack(spacing: 8) {
@@ -197,15 +246,15 @@ struct ContentView: View {
                     }
                 }
                 VStack(alignment: .leading) {
-                    Text("Blur Strength: \(settings.blurStrength)%").font(.caption).foregroundColor(.white)
+                    Text("Blur Intensity: \(settings.blurStrength)%").font(.caption).foregroundColor(.white)
                     Slider(value: Binding(get: { Double(settings.blurStrength) }, set: { var n = settings; n.blurStrength = Int($0); update(n) }), in: 0...100, step: 1)
                 }
                 VStack(alignment: .leading) {
-                    Text("Glass Opacity: \(settings.glassOpacity)%").font(.caption).foregroundColor(.white)
-                    Slider(value: Binding(get: { Double(settings.glassOpacity) }, set: { var n = settings; n.glassOpacity = Int($0); update(n) }), in: 25...100, step: 1)
+                    Text("Frosted Opacity: \(settings.glassOpacity)%").font(.caption).foregroundColor(.white)
+                    Slider(value: Binding(get: { Double(settings.glassOpacity) }, set: { var n = settings; n.glassOpacity = Int($0); update(n) }), in: 15...90, step: 1)
                 }
                 VStack(alignment: .leading) {
-                    Text("Gloss / Refraction: \(settings.glossIntensity)%").font(.caption).foregroundColor(.white)
+                    Text("Liquid Gloss / Rim Shine: \(settings.glossIntensity)%").font(.caption).foregroundColor(.white)
                     Slider(value: Binding(get: { Double(settings.glossIntensity) }, set: { var n = settings; n.glossIntensity = Int($0); update(n) }), in: 0...100, step: 1)
                 }
 
