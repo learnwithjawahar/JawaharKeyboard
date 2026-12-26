@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Rect
+import android.graphics.Region
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -51,7 +53,20 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     private lateinit var settings: KeyboardSettings
     private lateinit var userWords: MutableSet<String>
 
+    private var imeRoot: FrameLayout? = null
     private var rootContainer: LinearLayout? = null
+    private var floatingContainer: FrameLayout? = null
+    private var floatingMenuStrip: LinearLayout? = null
+    private var leftFloatingPanel: FloatingPanelFrame? = null
+    private var rightFloatingPanel: FloatingPanelFrame? = null
+    private var leftKeysView: RainbowKeysView? = null
+    private var rightKeysView: RainbowKeysView? = null
+    private var floatingLayoutState: FloatingLayoutState? = null
+    private var adjustLayoutMode = false
+    private var gestureStartState: FloatingLayoutState? = null
+    private var gestureHandle = ResizeHandle.NONE
+    private var lastFloatingW = 0
+    private var lastFloatingH = 0
     private var topGlowDivider: View? = null
     private var footerBar: FrameLayout? = null
     private var footerLabel: TextView? = null
@@ -87,7 +102,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         handler.post {
             settings = KeyboardConfigStore.load(this)
             applyThemeChrome()
-            keysView?.settings = settings
+            syncSettingsToAllKeyViews()
             if (activePanel == ActivePanel.QUICK_SETTINGS) refreshQuickSettingsPanel()
             if (activePanel == ActivePanel.THEME) refreshThemePanel()
             rebuildToolbar()
@@ -236,7 +251,116 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         root.addView(stack)
         root.addView(footer)
 
+        // Full-screen transparent root hosting BOTH untouched Portrait shell & Dual-Floating Landscape panels.
+        val outerRoot = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val floatLayer = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            visibility = View.GONE
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        fun makeFloatingKeys(side: FloatingSide): RainbowKeysView = RainbowKeysView(this, this).apply {
+            this.panelSide = side
+            this.settings = this@RainbowKeyboardService.settings
+            this.borderTieProvider = { a, b ->
+                WordEngine.borderPrefixTieScore(
+                    prefixRaw = currentWord.toString(),
+                    a = a, b = b,
+                    language = settings.language,
+                    dialect = settings.englishDialect,
+                    userWords = userWords
+                )
+            }
+            this.onSharedStateChanged = { pg, sh, hi ->
+                syncDualState(pg, sh, hi, source = this)
+            }
+        }
+
+        val lkv = makeFloatingKeys(FloatingSide.LEFT)
+        val rkv = makeFloatingKeys(FloatingSide.RIGHT)
+        val lPanel = FloatingPanelFrame(this, FloatingSide.LEFT, lkv)
+        val rPanel = FloatingPanelFrame(this, FloatingSide.RIGHT, rkv)
+        val floatMenu = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), (4 * d).toInt())
+            background = pillDrawable(0xEE0B1630.toInt(), 0xFF00E5FF.toInt(), 14f)
+        }
+
+        fun wirePanel(panel: FloatingPanelFrame) {
+            panel.onMenuClick = {
+                floatMenu.visibility = if (floatMenu.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (floatMenu.visibility == View.VISIBLE) rebuildFloatingMenuStrip()
+                positionFloatingMenu()
+                invalidateTouchableRegion()
+            }
+            panel.onEnterAdjustMode = {
+                floatMenu.visibility = View.GONE
+                setAdjustLayoutMode(!adjustLayoutMode)
+            }
+            panel.onToggleSync = {
+                floatingLayoutState?.let { cur ->
+                    val next = cur.copy(syncSize = !cur.syncSize)
+                    floatingLayoutState = next
+                    SplitLayoutStore.save(this, next)
+                    lPanel.setAdjustMode(adjustLayoutMode, next.syncSize)
+                    rPanel.setAdjustMode(adjustLayoutMode, next.syncSize)
+                }
+            }
+            panel.onResetLayout = {
+                val fw = floatingScreenWidth()
+                val fh = floatingScreenHeight()
+                val def = FloatingPanelMath.defaultRects(fw, fh, d)
+                floatingLayoutState = def
+                SplitLayoutStore.save(this, def)
+                applyFloatingPanelLayout()
+                lPanel.setAdjustMode(adjustLayoutMode, def.syncSize)
+                rPanel.setAdjustMode(adjustLayoutMode, def.syncSize)
+            }
+            panel.onDoneAdjust = {
+                floatingLayoutState?.let { SplitLayoutStore.save(this, it) }
+                setAdjustLayoutMode(false)
+            }
+            panel.onPanelGestureStart = { _, handle ->
+                gestureStartState = floatingLayoutState
+                gestureHandle = handle
+            }
+            panel.onPanelGestureMove = { side, dx, dy ->
+                handleFloatingGestureMove(side, dx, dy)
+            }
+            panel.onPanelGestureEnd = {
+                gestureStartState = null
+                gestureHandle = ResizeHandle.NONE
+                floatingLayoutState?.let { SplitLayoutStore.save(this, it) }
+                invalidateTouchableRegion()
+            }
+        }
+        wirePanel(lPanel)
+        wirePanel(rPanel)
+
+        floatLayer.addView(lPanel)
+        floatLayer.addView(rPanel)
+        floatLayer.addView(floatMenu, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (38 * d).toInt()))
+
+        outerRoot.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        outerRoot.addView(floatLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        imeRoot = outerRoot
         rootContainer = root
+        floatingContainer = floatLayer
+        floatingMenuStrip = floatMenu
+        leftFloatingPanel = lPanel
+        rightFloatingPanel = rPanel
+        leftKeysView = lkv
+        rightKeysView = rkv
         topGlowDivider = glowDivider
         footerBar = footer
         footerLabel = brandTv
@@ -258,7 +382,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         applyFooterRainbowShader()
         rebuildToolbar()
         switchPanel(ActivePanel.KEYS)
-        return root
+        return outerRoot
     }
 
     private fun applyFooterRainbowShader() {
@@ -270,6 +394,194 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }
     }
 
+    private fun isDualFloatingActive(): Boolean =
+        activePanel == ActivePanel.KEYS && isSplitLandscapeNow()
+
+    private fun floatingScreenWidth(): Float {
+        val w = floatingContainer?.width ?: 0
+        return if (w > 200) w.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+    }
+
+    private fun floatingScreenHeight(): Float {
+        val h = floatingContainer?.height ?: 0
+        if (h > 180) return h.toFloat()
+        val d = resources.displayMetrics.density
+        return (resources.displayMetrics.heightPixels - (32f * d)).coerceAtLeast(240f * d)
+    }
+
+    private fun syncSettingsToAllKeyViews() {
+        keysView?.settings = settings
+        leftKeysView?.settings = settings
+        rightKeysView?.settings = settings
+        leftFloatingPanel?.styleForPreset(settings.glassPreset)
+        rightFloatingPanel?.styleForPreset(settings.glassPreset)
+    }
+
+    private fun syncDualState(page: KeyboardPage, shift: ShiftState, hindi: Int, source: RainbowKeysView? = null) {
+        listOfNotNull(keysView, leftKeysView, rightKeysView).forEach { v ->
+            if (v !== source) {
+                if (v.page != page) v.page = page
+                if (v.shiftState != shift) v.shiftState = shift
+                if (v.hindiPage != hindi) {
+                    v.hindiPage = hindi
+                    v.invalidate()
+                }
+            }
+        }
+    }
+
+    private fun setAdjustLayoutMode(enabled: Boolean) {
+        adjustLayoutMode = enabled
+        val sync = floatingLayoutState?.syncSize ?: false
+        leftFloatingPanel?.setAdjustMode(enabled, sync)
+        rightFloatingPanel?.setAdjustMode(enabled, sync)
+        invalidateTouchableRegion()
+    }
+
+    private fun handleFloatingGestureMove(side: FloatingSide, dx: Float, dy: Float) {
+        val start = gestureStartState ?: return
+        val d = resources.displayMetrics.density
+        val sw = floatingScreenWidth()
+        val sh = floatingScreenHeight()
+        val startTarget = if (side == FloatingSide.LEFT) start.left else start.right
+        val updated = FloatingPanelMath.resizeFromHandle(startTarget, gestureHandle, dx, dy, sw, sh, d)
+
+        val next = if (side == FloatingSide.LEFT) {
+            if (start.syncSize && gestureHandle != ResizeHandle.MOVE) {
+                val syncedR = FloatingPanelMath.clamp(
+                    FloatingPanelRect(start.right.x, start.right.y, updated.width, updated.height),
+                    sw, sh, d
+                )
+                start.copy(left = updated, right = syncedR)
+            } else start.copy(left = updated)
+        } else {
+            if (start.syncSize && gestureHandle != ResizeHandle.MOVE) {
+                val syncedL = FloatingPanelMath.clamp(
+                    FloatingPanelRect(start.left.x, start.left.y, updated.width, updated.height),
+                    sw, sh, d
+                )
+                start.copy(left = syncedL, right = updated)
+            } else start.copy(right = updated)
+        }
+        floatingLayoutState = next
+        applyFloatingPanelLayout()
+    }
+
+    private fun applyFloatingPanelLayout() {
+        val d = resources.displayMetrics.density
+        val sw = floatingScreenWidth()
+        val sh = floatingScreenHeight()
+        val state = floatingLayoutState ?: SplitLayoutStore.load(this, sw, sh, d).also { floatingLayoutState = it }
+        val clampedL = FloatingPanelMath.clamp(state.left, sw, sh, d)
+        val clampedR = FloatingPanelMath.clamp(state.right, sw, sh, d)
+        floatingLayoutState = state.copy(left = clampedL, right = clampedR)
+
+        fun place(v: FloatingPanelFrame?, r: FloatingPanelRect) {
+            v ?: return
+            val lp = (v.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(r.width.toInt(), r.height.toInt())
+            lp.width = r.width.toInt()
+            lp.height = r.height.toInt()
+            lp.leftMargin = r.x.toInt()
+            lp.topMargin = r.y.toInt()
+            v.layoutParams = lp
+        }
+        place(leftFloatingPanel, clampedL)
+        place(rightFloatingPanel, clampedR)
+        positionFloatingMenu()
+        invalidateTouchableRegion()
+    }
+
+    private fun positionFloatingMenu() {
+        val menu = floatingMenuStrip ?: return
+        val mlp = (menu.layoutParams as? FrameLayout.LayoutParams) ?: return
+        val d = resources.displayMetrics.density
+        val r = floatingLayoutState?.left ?: return
+        mlp.leftMargin = r.x.toInt().coerceAtLeast((6 * d).toInt())
+        val aboveY = (r.y - 44f * d).toInt()
+        mlp.topMargin = if (aboveY >= 4) aboveY else (r.y + 38f * d).toInt()
+        menu.layoutParams = mlp
+    }
+
+    private fun rebuildFloatingMenuStrip() {
+        val row = floatingMenuStrip ?: return
+        val d = resources.displayMetrics.density
+        row.removeAllViews()
+        listOf(
+            "✥ Adjust" to {
+                row.visibility = View.GONE
+                setAdjustLayoutMode(!adjustLayoutMode)
+            },
+            "😊" to { row.visibility = View.GONE; switchPanel(ActivePanel.EMOJI) },
+            "🎨" to { row.visibility = View.GONE; switchPanel(ActivePanel.THEME) },
+            "📋" to { row.visibility = View.GONE; switchPanel(ActivePanel.CLIPBOARD) },
+            settings.language.shortLabel to {
+                val vals = KeyboardLang.values()
+                onToggleLanguage(vals[(vals.indexOf(settings.language) + 1) % vals.size])
+                rebuildFloatingMenuStrip()
+            },
+            "⚙" to { row.visibility = View.GONE; switchPanel(ActivePanel.QUICK_SETTINGS) },
+            "Full" to {
+                row.visibility = View.GONE
+                settings = settings.copy(splitMode = SplitMode.OFF)
+                persistAndApplySettings()
+            }
+        ).forEach { (label, act) ->
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                setPadding((9 * d).toInt(), (4 * d).toInt(), (9 * d).toInt(), (4 * d).toInt())
+                background = pillDrawable(0x441B2D52, 0x7700E5FF, 10f)
+                setOnClickListener { act() }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (29 * d).toInt()).apply {
+                marginEnd = (4 * d).toInt()
+            })
+        }
+    }
+
+    private fun invalidateTouchableRegion() {
+        imeRoot?.invalidate()
+        imeRoot?.requestLayout()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        if (!isDualFloatingActive()) {
+            super.onComputeInsets(outInsets)
+            return
+        }
+        val root = imeRoot ?: run { super.onComputeInsets(outInsets); return }
+        val h = root.height
+        if (h <= 0) {
+            super.onComputeInsets(outInsets)
+            return
+        }
+        // Full app visibility behind both floating panels (zero black area!).
+        outInsets.contentTopInsets = h
+        outInsets.visibleTopInsets = h
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.setEmpty()
+
+        val rootLoc = IntArray(2)
+        val childLoc = IntArray(2)
+        root.getLocationInWindow(rootLoc)
+        val r = Rect()
+        listOfNotNull(leftFloatingPanel, rightFloatingPanel, floatingMenuStrip).forEach { v ->
+            if (v.visibility == View.VISIBLE && v.width > 0 && v.height > 0) {
+                v.getLocationInWindow(childLoc)
+                r.set(
+                    childLoc[0] - rootLoc[0],
+                    childLoc[1] - rootLoc[1],
+                    childLoc[0] - rootLoc[0] + v.width,
+                    childLoc[1] - rootLoc[1] + v.height
+                )
+                outInsets.touchableRegion.op(r, Region.Op.UNION)
+            }
+        }
+    }
+
     private fun isSplitLandscapeNow(): Boolean =
         settings.splitMode == SplitMode.ON ||
             (settings.splitMode == SplitMode.AUTO_LANDSCAPE &&
@@ -277,8 +589,12 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        floatingLayoutState = null
         applyThemeChrome()
+        syncSettingsToAllKeyViews()
         keysView?.requestLayout()
+        leftKeysView?.requestLayout()
+        rightKeysView?.requestLayout()
     }
 
     private fun panelHeightPx(panel: ActivePanel): Int {
@@ -307,7 +623,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         settings = KeyboardConfigStore.load(this)
         userWords = KeyboardConfigStore.loadUserWords(this)
         applyThemeChrome()
-        keysView?.settings = settings
+        syncSettingsToAllKeyViews()
 
         val inputType = info?.inputType ?: 0
         val cls = inputType and InputType.TYPE_MASK_CLASS
@@ -328,18 +644,20 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         emailTypedSinceOpen = false
         clipboardStore.capturePrimaryClip()
 
-        keysView?.showPopupOverride = !isPasswordField
-        keysView?.page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) {
-            KeyboardPage.NUMERIC
-        } else {
-            KeyboardPage.ALPHA
+        listOfNotNull(keysView, leftKeysView, rightKeysView).forEach { v ->
+            v.showPopupOverride = !isPasswordField
+            v.page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) {
+                KeyboardPage.NUMERIC
+            } else {
+                KeyboardPage.ALPHA
+            }
         }
 
         val imeOptions = info?.imeOptions ?: 0
         val hasNoEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
         val actionId = imeOptions and EditorInfo.IME_MASK_ACTION
         currentImeAction = if (hasNoEnterAction) EditorInfo.IME_ACTION_NONE else actionId
-        keysView?.enterLabel = when (currentImeAction) {
+        val resolvedEnter = when (currentImeAction) {
             EditorInfo.IME_ACTION_SEARCH -> "Search"
             EditorInfo.IME_ACTION_SEND -> "Send"
             EditorInfo.IME_ACTION_GO -> "Go"
@@ -348,6 +666,9 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             EditorInfo.IME_ACTION_PREVIOUS -> "Prev"
             else -> "↵"
         }
+        keysView?.enterLabel = resolvedEnter
+        leftKeysView?.enterLabel = resolvedEnter
+        rightKeysView?.enterLabel = resolvedEnter
 
         VoiceInputActivity.pendingVoiceText?.let { spoken ->
             VoiceInputActivity.pendingVoiceText = null
@@ -490,9 +811,48 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }
         applyBackdropBlur()
         applyFooterRainbowShader()
+        val dual = isDualFloatingActive()
+        rootContainer?.visibility = if (dual) View.GONE else View.VISIBLE
+        floatingContainer?.visibility = if (dual) View.VISIBLE else View.GONE
+        imeRoot?.let { ir ->
+            val targetH = if (dual) {
+                val d = resources.displayMetrics.density
+                (resources.displayMetrics.heightPixels - (30f * d)).toInt().coerceAtLeast(320)
+            } else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (ir.layoutParams?.height != targetH) {
+                ir.layoutParams = (ir.layoutParams ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, targetH)).apply {
+                    height = targetH
+                }
+            }
+        }
+        if (dual) {
+            val fw = resources.displayMetrics.widthPixels
+            val fh = (resources.displayMetrics.heightPixels - (30f * resources.displayMetrics.density)).toInt().coerceAtLeast(320)
+            if (floatingLayoutState == null || fw != lastFloatingW || fh != lastFloatingH) {
+                lastFloatingW = fw
+                lastFloatingH = fh
+                floatingLayoutState = SplitLayoutStore.load(this, fw.toFloat(), fh.toFloat(), resources.displayMetrics.density)
+            }
+            leftFloatingPanel?.styleForPreset(settings.glassPreset)
+            rightFloatingPanel?.styleForPreset(settings.glassPreset)
+            leftFloatingPanel?.setAdjustMode(adjustLayoutMode, floatingLayoutState?.syncSize ?: false)
+            rightFloatingPanel?.setAdjustMode(adjustLayoutMode, floatingLayoutState?.syncSize ?: false)
+            applyFloatingPanelLayout()
+            runCatching {
+                window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                window?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+        } else {
+            adjustLayoutMode = false
+            floatingMenuStrip?.visibility = View.GONE
+            runCatching {
+                window?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        }
         panelStack?.layoutParams = panelStack?.layoutParams?.apply {
             height = panelHeightPx(activePanel)
         }
+        invalidateTouchableRegion()
     }
 
     private fun accentColor(offset: Int = 0): Int {
@@ -531,6 +891,7 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             else -> Unit
         }
         rebuildToolbar()
+        applyThemeChrome()
     }
 
     private fun pillDrawable(fill: Int, stroke: Int = 0x44FFFFFF, radiusDp: Float = 14f): GradientDrawable {
@@ -588,6 +949,13 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             Triple(if (settings.soundEnabled) "♪ ON" else "♪ OFF", "Sound") {
                 settings = settings.copy(soundEnabled = !settings.soundEnabled)
                 persistAndApplySettings()
+            },
+            Triple("✥", "SplitAdj") {
+                if (settings.splitMode == SplitMode.OFF) {
+                    settings = settings.copy(splitMode = SplitMode.ON)
+                    persistAndApplySettings()
+                }
+                setAdjustLayoutMode(true)
             },
             Triple("⚙", "Quick") {
                 switchPanel(if (activePanel == ActivePanel.QUICK_SETTINGS) ActivePanel.KEYS else ActivePanel.QUICK_SETTINGS)
@@ -743,6 +1111,29 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }.getOrDefault(emptyList())
 
         val latestClip = if (word.isEmpty() && currentGrammarFix == null) clipboardStore.latest() else null
+        leftFloatingPanel?.suggestionChip?.apply {
+            val lTxt = when {
+                currentGrammarFix != null -> "✓ ${currentGrammarFix!!.replacement}"
+                latestClip != null && latestClip.kind == ClipKind.TEXT -> "📋 ${latestClip.text.replace('\n', ' ').take(10)}"
+                latestClip != null -> "🖼 Paste"
+                suggestions.isNotEmpty() -> suggestions[0]
+                else -> ""
+            }
+            text = lTxt
+            setOnClickListener {
+                when {
+                    currentGrammarFix != null -> applyGrammarFix(currentGrammarFix!!)
+                    latestClip != null -> pasteClipEntry(latestClip)
+                    suggestions.isNotEmpty() -> acceptSuggestion(suggestions[0])
+                }
+            }
+        }
+        rightFloatingPanel?.suggestionChip?.apply {
+            val rIdx = if (latestClip != null || currentGrammarFix != null) 0 else 1
+            val rTxt = suggestions.getOrNull(rIdx) ?: ""
+            text = rTxt
+            setOnClickListener { if (rTxt.isNotEmpty()) acceptSuggestion(rTxt) }
+        }
         if (currentGrammarFix == null && suggestions.isEmpty() && latestClip == null) {
             sRow.visibility = View.GONE
             tScroll.visibility = View.VISIBLE
@@ -922,13 +1313,15 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         val caps = runCatching {
             currentInputConnection?.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) ?: 0
         }.getOrDefault(0)
-        kv.shiftState = if (caps != 0) ShiftState.ON else ShiftState.OFF
+        val target = if (caps != 0) ShiftState.ON else ShiftState.OFF
+        kv.shiftState = target
+        syncDualState(kv.page, target, kv.hindiPage, source = kv)
     }
 
     private fun persistAndApplySettings() {
         KeyboardConfigStore.save(this, settings)
         applyThemeChrome()
-        keysView?.settings = settings
+        syncSettingsToAllKeyViews()
         rebuildToolbar()
         refreshSuggestionsBar()
     }
@@ -2133,7 +2526,8 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
     override fun onToggleLanguage(newLang: KeyboardLang) {
         settings = settings.copy(language = newLang)
         KeyboardConfigStore.save(this, settings)
-        keysView?.settings = settings
+        syncSettingsToAllKeyViews()
+        syncDualState(KeyboardPage.ALPHA, ShiftState.OFF, 0)
         currentWord.clear()
         lastAutoOrig = null
         lastAutoReplaced = null

@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.4.2",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.4.2/JawaharKeyboard-v1.4.2-release.apk",
-  "sha256": "27b74752ec952d700ae48343312570b129d5a4d22f395ce0658391ad72f51129",
-  "notes": "v1.4.2: Landscape & Gaming Split Keyboard (Android & iOS) — Auto-splits into two balanced thumb halves with a wide empty transparent center gap (28% in landscape, 14% forced portrait) and dual Spacebars on both sides. Includes Split Mode toggle (Auto Landscape / Always Split / Off) in Features and in-keyboard Quick Settings."
+  "versionCode": 8,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.5.0/JawaharKeyboard-v1.5.0-release.apk",
+  "sha256": "293efd971f3b44869cc5dad138edd09a4b422bd8dd8e7fa6543d62d7d6db122",
+  "notes": "v1.5.0: True Dual-Floating Split Keyboard in landscape (Android) — full background transparency (no black gap) via onComputeInsets TOUCHABLE_INSETS_REGION touch pass-through, separate Left Q(1)-T(5) & Right Y(6)-P(0) floating panels synced on one InputConnection/Shift/?123 state, and Adjust Layout Mode (cyan border, 4-way Move, Sync/Free-Resize, Reset, Done ✓, 4 L-shaped corners + 4 edge handles) saved independently in SharedPreferences."
 }

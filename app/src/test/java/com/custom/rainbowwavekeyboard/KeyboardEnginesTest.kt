@@ -285,6 +285,45 @@ class KeyboardEnginesTest {
     }
 
     @Test
+    fun floatingDualPanelMathAndIndependentResizeWork() {
+        val sw = 2412f
+        val sh = 1000f
+        val d = 2.625f
+        val def = FloatingPanelMath.defaultRects(sw, sh, d)
+        // Symmetrical bottom-left and bottom-right defaults with empty open gap between!
+        assertEquals(def.left.width, def.right.width, 1f)
+        assertEquals(def.left.height, def.right.height, 1f)
+        assertEquals(def.left.y, def.right.y, 1f)
+        assertTrue(def.right.x - (def.left.x + def.left.width) > 300f)
+
+        // Move clamps safely within screen bounds.
+        val movedFar = FloatingPanelMath.resizeFromHandle(def.left, ResizeHandle.MOVE, -500f, -9999f, sw, sh, d)
+        assertEquals(0f, movedFar.x, 0.5f)
+        assertEquals(0f, movedFar.y, 0.5f)
+
+        // Independent edge & corner resizing (Right grows wider+taller while Left stays unchanged!).
+        val widenedR = FloatingPanelMath.resizeFromHandle(def.right, ResizeHandle.LEFT, -80f, 0f, sw, sh, d)
+        assertEquals(def.right.width + 80f, widenedR.width, 1f)
+        assertEquals(def.right.height, widenedR.height, 1f)
+        val resizedCornerL = FloatingPanelMath.resizeFromHandle(def.left, ResizeHandle.TR, 60f, -70f, sw, sh, d)
+        assertEquals(def.left.width + 60f, resizedCornerL.width, 1f)
+        assertEquals(def.left.height + 70f, resizedCornerL.height, 1f)
+
+        // Min-size guardrail prevents broken/tiny keys.
+        val shrunk = FloatingPanelMath.resizeFromHandle(def.left, ResizeHandle.BR, -900f, -900f, sw, sh, d)
+        assertTrue(shrunk.width >= FloatingPanelMath.MIN_WIDTH_DP * d - 1f)
+        assertTrue(shrunk.height >= FloatingPanelMath.MIN_HEIGHT_DP * d - 1f)
+
+        // Exact Q(1)-T(5) / Y(6)-P(0) split rows + digit hints!
+        assertEquals(listOf("q", "w", "e", "r", "t"), FloatingPanelMath.leftAlphaRows[0])
+        assertEquals(listOf("y", "u", "i", "o", "p"), FloatingPanelMath.rightAlphaRows[0])
+        assertEquals("1", FloatingPanelMath.digitHintMap["q"])
+        assertEquals("5", FloatingPanelMath.digitHintMap["t"])
+        assertEquals("6", FloatingPanelMath.digitHintMap["y"])
+        assertEquals("0", FloatingPanelMath.digitHintMap["p"])
+    }
+
+    @Test
     fun bottomRowBackspaceAndLiquidGlassThemesVerified() {
         // Bottom row must contain ONLY [?123], [, (long-press Emoji)], [Wide+Tall SPACE], [Enter]
         assertEquals(listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER"), KeyboardGeometry.bottomRowTokens)

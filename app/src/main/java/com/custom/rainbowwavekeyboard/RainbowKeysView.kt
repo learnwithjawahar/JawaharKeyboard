@@ -141,6 +141,19 @@ class RainbowKeysView(
             else invalidate()
         }
 
+    /** When non-null, renders as an independent floating left/right split panel filling 100% of its view bounds. */
+    var panelSide: FloatingSide? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                if (width > 0 && height > 0) buildKeys()
+                invalidate()
+            }
+        }
+
+    /** Fires whenever Shift, ?123/Symbols page, or Hindi page changes so dual floating panels stay 100% synced. */
+    var onSharedStateChanged: ((KeyboardPage, ShiftState, Int) -> Unit)? = null
+
     /** Optional dynamic border tie-breaker supplied by RainbowKeyboardService. */
     var borderTieProvider: ((Char, Char) -> Int)? = null
 
@@ -378,7 +391,7 @@ class RainbowKeysView(
         resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
     private fun isSplitActiveNow(): Boolean =
-        width > 20 && height > 20 && KeyboardGeometry.isSplitActive(settings.splitMode, isLandscapeNow())
+        panelSide == null && width > 20 && height > 20 && KeyboardGeometry.isSplitActive(settings.splitMode, isLandscapeNow())
 
     private fun buildKeys() {
         keys.clear()
@@ -387,6 +400,12 @@ class RainbowKeysView(
         val totalW = width.toFloat()
         val totalH = height.toFloat()
         if (totalW <= 10f || totalH <= 10f) return
+
+        // Independent dual-floating half panel mode (each FloatingPanelFrame owns its own full bounds!).
+        panelSide?.let { side ->
+            buildFloatingSideKeys(side, totalW, totalH)
+            return
+        }
 
         val split = isSplitActiveNow()
         val kb = if (split) RectF(0f, 0f, totalW, totalH) else keyboardBounds()
@@ -632,6 +651,122 @@ class RainbowKeysView(
         }
     }
 
+    /**
+     * Exact Dual-Floating Split Panel layout matching user spec:
+     * Left:  Q(1) W(2) E(3) R(4) T(5) | A S D F G | Shift Z X C V | ?123 , Space
+     * Right: Y(6) U(7) I(8) O(9) P(0) | H J K L   | B N M Backspace | Space Enter
+     */
+    private fun buildFloatingSideKeys(side: FloatingSide, totalW: Float, totalH: Float) {
+        val padX = (totalW * 0.008f).coerceIn(1.6f * d, 3.6f * d)
+        val padY = (totalH * 0.013f).coerceIn(2.0f * d, 4.2f * d)
+        val topPad = 4f * d
+        val botPad = 4f * d
+        val usableW = totalW - 6f * d
+        val usableH = totalH - topPad - botPad
+        val leftEdge = 3f * d
+        val isLatinAlpha = settings.language != KeyboardLang.HINDI
+        var keyIdx = 0
+
+        val rowsSpec: List<List<String>> = when (page) {
+            KeyboardPage.ALPHA -> if (isLatinAlpha) {
+                if (side == FloatingSide.LEFT) FloatingPanelMath.leftAlphaRows else FloatingPanelMath.rightAlphaRows
+            } else {
+                val all = if (hindiPage == 0) listOf(
+                    listOf("क", "ख", "ग", "घ", "च", "छ", "ज", "झ", "ट", "ठ"),
+                    listOf("त", "थ", "द", "ध", "न", "प", "फ", "ब", "भ", "म"),
+                    listOf("HIMORE", "य", "र", "ल", "व", "श", "स", "ह", "DEL")
+                ) else listOf(
+                    listOf("अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"),
+                    listOf("ा", "ि", "ी", "ु", "ू", "े", "ै", "ो", "ौ", "्"),
+                    listOf("HIMORE", "ं", "ँ", "ः", "ड", "ढ", "ष", "क्ष", "DEL")
+                )
+                all.map { r -> val (l, rt) = KeyboardGeometry.splitRowTokens(r); if (side == FloatingSide.LEFT) l else rt }
+            }
+            KeyboardPage.SYMBOLS_1 -> listOf(
+                listOf("@", "#", "₹", "_", "&", "-", "+", "(", ")", "/"),
+                listOf("*", "\"", "'", ":", ";", "!", "?", ".", "~", "%"),
+                listOf("SYM2", "\\", "|", "[", "]", "{", "}", "<", "DEL")
+            ).map { r -> val (l, rt) = KeyboardGeometry.splitRowTokens(r); if (side == FloatingSide.LEFT) l else rt }
+            KeyboardPage.SYMBOLS_2 -> listOf(
+                listOf("`", "•", "√", "π", "÷", "×", "§", "Δ", "°", "^"),
+                listOf("€", "£", "$", "¢", "¥", "©", "®", "™", "✓", "★"),
+                listOf("SYM1", "♥", "♦", "♪", "→", "←", "↑", "↓", "DEL")
+            ).map { r -> val (l, rt) = KeyboardGeometry.splitRowTokens(r); if (side == FloatingSide.LEFT) l else rt }
+            KeyboardPage.NUMERIC -> if (side == FloatingSide.LEFT) {
+                listOf(listOf("1", "2"), listOf("4", "5"), listOf("7", "8"))
+            } else {
+                listOf(listOf("3", "DEL"), listOf("6", "-"), listOf("9", "."))
+            }
+        }
+
+        val bottomWeight = 1.16f
+        val totalWeight = rowsSpec.size.toFloat() + bottomWeight
+        var curY = topPad
+
+        rowsSpec.forEach { tokens ->
+            val rh = usableH * (1f / totalWeight)
+            val y1 = curY + padY
+            val y2 = curY + rh - padY
+            fun u(tok: String): Float = when (tok) {
+                "SHIFT" -> 1.18f
+                "DEL" -> 1.50f
+                "SYM1", "SYM2", "HIMORE" -> 1.22f
+                else -> 1f
+            }
+            val rowUnits = tokens.sumOf { u(it).toDouble() }.toFloat()
+            var cx = leftEdge
+            tokens.forEach { tok ->
+                val kw = usableW * (u(tok) / rowUnits)
+                val rect = RectF(cx + padX, y1, cx + kw - padX, y2)
+                val key = when (tok) {
+                    "SHIFT" -> KeyDef(rect, if (shiftState == ShiftState.CAPS_LOCK) "⇪" else if (shiftState == ShiftState.ON) "⬆" else "⇧", "SHIFT", isSpecial = true, index = keyIdx++)
+                    "DEL" -> KeyDef(rect, "⌫", "DEL", isSpecial = true, index = keyIdx++)
+                    "HIMORE" -> KeyDef(rect, if (hindiPage == 0) "अआ" else "कख", "HIMORE", isSpecial = true, index = keyIdx++)
+                    "SYM1" -> KeyDef(rect, "?123", "PAGE:SYM1", isSpecial = true, index = keyIdx++)
+                    "SYM2" -> KeyDef(rect, "=\\<", "PAGE:SYM2", isSpecial = true, index = keyIdx++)
+                    else -> {
+                        val disp = if (page == KeyboardPage.ALPHA && isLatinAlpha && shiftState != ShiftState.OFF && tok.length == 1 && tok[0].isLetter()) tok.uppercase() else tok
+                        val alts = alternatesMap[tok.lowercase()]?.let { list -> if (shiftState != ShiftState.OFF) list.map { it.uppercase() } else list } ?: emptyList()
+                        val hintText = if (page == KeyboardPage.ALPHA && isLatinAlpha) FloatingPanelMath.digitHintMap[tok.lowercase()] else null
+                        KeyDef(rect, disp, "TXT:$disp", hint = hintText, alternates = alts, isSpecial = false, isLetter = page == KeyboardPage.ALPHA && tok.length == 1 && (tok[0].isLetter() || settings.language == KeyboardLang.HINDI), index = keyIdx++)
+                    }
+                }
+                keys.add(key)
+                cx += kw
+            }
+            curY += rh
+        }
+
+        val bTop = curY + padY
+        val bBot = totalH - botPad
+        val bottomSpecs = if (page == KeyboardPage.NUMERIC) {
+            if (side == FloatingSide.LEFT) listOf(Triple("ABC", "PAGE:ALPHA", 1.3f), Triple("Space", "SPACE", 2.0f))
+            else listOf(Triple("0", "TXT:0", 1.2f), Triple(enterLabel, "ENTER", 1.8f))
+        } else if (side == FloatingSide.LEFT) {
+            listOf(
+                Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", 1.25f),
+                Triple(",", "TXT:,", 0.90f),
+                Triple("Space", "SPACE", 2.35f)
+            )
+        } else {
+            listOf(
+                Triple(if (settings.language == KeyboardLang.HINGLISH) "EN→हि" else "Space", "SPACE", 2.50f),
+                Triple(enterLabel, "ENTER", 1.50f)
+            )
+        }
+        val bUnits = bottomSpecs.sumOf { it.third.toDouble() }.toFloat()
+        var bx = leftEdge
+        bottomSpecs.forEach { (lbl, act, u) ->
+            val bw = usableW * (u / bUnits)
+            keys.add(KeyDef(RectF(bx + padX, bTop, bx + bw - padX, bBot), lbl, act, hint = if (act == "TXT:,") "☺" else null, isSpecial = act != "TXT:,", index = keyIdx++))
+            bx += bw
+        }
+
+        keys.forEach { k ->
+            keyHitboxes.add(KeyHitbox(keyUniqueId(k), k.label, k.action, k.rect.left, k.rect.top, k.rect.right, k.rect.bottom, k.isLetter))
+        }
+    }
+
     private fun buildNumericPad(kb: RectF, padX: Float, padY: Float, topPad: Float, botPad: Float, split: Boolean = false) {
         if (split) {
             val leftGrid = listOf(listOf("1" to "TXT:1", "2" to "TXT:2"), listOf("4" to "TXT:4", "5" to "TXT:5"), listOf("7" to "TXT:7", "8" to "TXT:8"), listOf("ABC" to "PAGE:ALPHA", "␣" to "SPACE"))
@@ -805,6 +940,7 @@ class RainbowKeysView(
                 listener?.onCommitText(txt)
                 if (shiftState == ShiftState.ON && txt.length == 1 && txt[0].isLetter()) {
                     shiftState = ShiftState.OFF
+                    onSharedStateChanged?.invoke(page, shiftState, hindiPage)
                 }
             }
             action == "SPACE" -> listener?.onCommitText(" ")
@@ -820,11 +956,13 @@ class RainbowKeysView(
                     else -> ShiftState.ON
                 }
                 lastShiftTapMs = now
+                onSharedStateChanged?.invoke(page, shiftState, hindiPage)
             }
             action == "HIMORE" -> {
                 hindiPage = if (hindiPage == 0) 1 else 0
                 buildKeys()
                 invalidate()
+                onSharedStateChanged?.invoke(page, shiftState, hindiPage)
             }
             action == "LANG" -> {
                 val vals = KeyboardLang.values()
@@ -832,10 +970,11 @@ class RainbowKeysView(
                 settings = settings.copy(language = next)
                 page = KeyboardPage.ALPHA
                 listener?.onToggleLanguage(next)
+                onSharedStateChanged?.invoke(page, shiftState, hindiPage)
             }
-            action == "PAGE:ALPHA" -> page = KeyboardPage.ALPHA
-            action == "PAGE:SYM1" -> page = KeyboardPage.SYMBOLS_1
-            action == "PAGE:SYM2" -> page = KeyboardPage.SYMBOLS_2
+            action == "PAGE:ALPHA" -> { page = KeyboardPage.ALPHA; onSharedStateChanged?.invoke(page, shiftState, hindiPage) }
+            action == "PAGE:SYM1" -> { page = KeyboardPage.SYMBOLS_1; onSharedStateChanged?.invoke(page, shiftState, hindiPage) }
+            action == "PAGE:SYM2" -> { page = KeyboardPage.SYMBOLS_2; onSharedStateChanged?.invoke(page, shiftState, hindiPage) }
             action == "ONEHAND:OFF" -> {
                 settings = settings.copy(oneHandedMode = OneHandedMode.OFF)
                 listener?.onOneHandedChanged(OneHandedMode.OFF)
@@ -856,7 +995,7 @@ class RainbowKeysView(
         if (isSplitActiveNow()) {
             val (lB, rB) = KeyboardGeometry.splitBounds(width.toFloat(), isLandscapeNow(), 3f * d)
             if (x > lB.second && x < rB.first) return null
-        } else {
+        } else if (panelSide == null) {
             val kb = keyboardBounds()
             if (!kb.contains(x, y)) return null
         }
@@ -1309,6 +1448,15 @@ class RainbowKeysView(
             GlassPreset.CLEAN_MINIMAL -> Triple(0xFF141726.toInt(), 0xFF111422.toInt(), 0xFF0E111E.toInt())
         }
 
+        if (panelSide != null) {
+            canvas.save()
+            iconPath.reset()
+            iconPath.addRoundRect(0f, 0f, w, h, 14f * d, 14f * d, Path.Direction.CW)
+            canvas.clipPath(iconPath)
+            drawSingleBackdrop(canvas, 0f, w, h, palette, bgAlpha, topTint, midTint, botTint, blurNorm, gloss)
+            canvas.restore()
+            return
+        }
         if (isSplitActiveNow()) {
             val (lB, rB) = KeyboardGeometry.splitBounds(w, isLandscapeNow(), 3f * d)
             val panelR = 14f * d
@@ -2092,15 +2240,16 @@ class RainbowKeysView(
             )
         }
 
-        // Crisp custom vector icons for utility keys (never muddy platform emoji!).
-        val iconR = min(tempRect.width(), tempRect.height()) * 0.24f
-        // Crisp subtle shadow on light or dark glass labels for guaranteed readability
+        // Scale font, corner radius, and icons dynamically with resized panel dimensions!
+        val minKeyDim = min(tempRect.width(), tempRect.height())
+        val iconR = (minKeyDim * 0.25f).coerceIn(5.5f * d, 13f * d)
+        val scaleBase = (minKeyDim / (42f * d)).coerceIn(0.68f, 1.38f)
         val textSizeDp = when {
-            k.action == "SPACE" -> 11.5f
-            k.label.length >= 4 -> 11.5f
-            k.label.length >= 2 -> 13.5f
-            k.rect.height() < 36f * d -> 15.5f
-            else -> 18.8f
+            k.action == "SPACE" -> 11.2f * scaleBase
+            k.label.length >= 4 -> 11.0f * scaleBase
+            k.label.length >= 2 -> 13.0f * scaleBase
+            k.rect.height() < 36f * d -> 14.8f * scaleBase
+            else -> 18.2f * scaleBase
         }
         when {
             k.action == "SHIFT" -> drawShiftIcon(canvas, tempRect.centerX(), tempRect.centerY(), iconR, labelColor, shiftState != ShiftState.OFF)
@@ -2117,15 +2266,15 @@ class RainbowKeysView(
             }
         }
 
-        // Subtle top-right number/alternate hint when number row is hidden
+        // Subtle top-right number/alternate hint (scales cleanly when floating panel resizes)
         if (k.hint != null) {
-            hintPaint.textSize = 9.5f * d
+            hintPaint.textSize = (9.2f * scaleBase).coerceIn(7.0f, 12.5f) * d
             if (labelColor == Color.WHITE) {
                 hintPaint.color = 0xAA000A20.toInt()
-                canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + 11.4f * d, hintPaint)
+                canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + hintPaint.textSize + 2.2f * d, hintPaint)
             }
             hintPaint.color = RainbowColorEngine.withAlpha(labelColor, if (labelColor == Color.WHITE) 225 else 185)
-            canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + 10.5f * d, hintPaint)
+            canvas.drawText(k.hint, tempRect.right - 4f * d, tempRect.top + hintPaint.textSize + 1.4f * d, hintPaint)
         }
         canvas.restore()
     }
