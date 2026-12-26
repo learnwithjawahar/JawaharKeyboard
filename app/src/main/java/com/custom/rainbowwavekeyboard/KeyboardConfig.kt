@@ -193,6 +193,12 @@ enum class OneHandedMode(val label: String) {
     RIGHT("Right")
 }
 
+enum class SplitMode(val label: String) {
+    AUTO_LANDSCAPE("Auto Landscape"),
+    ON("Always Split"),
+    OFF("Off")
+}
+
 enum class KeyboardLang(val label: String, val shortLabel: String) {
     ENGLISH("English", "EN"),
     HINGLISH("Hinglish (अ)", "EN→हि"),
@@ -231,6 +237,7 @@ data class KeyboardSettings(
     val hapticStrength: Int = 1,
     val soundEnabled: Boolean = false,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
+    val splitMode: SplitMode = SplitMode.AUTO_LANDSCAPE,
     val language: KeyboardLang = KeyboardLang.ENGLISH,
     val englishDialect: EnglishDialect = EnglishDialect.US,
     val fontStyle: FontStyle = FontStyle.NORMAL,
@@ -289,6 +296,7 @@ object KeyboardConfigStore {
     private const val K_HAPTIC_STR = "haptic_str"
     private const val K_SOUND = "sound"
     private const val K_ONE_HAND = "one_hand"
+    private const val K_SPLIT_MODE = "split_mode"
     private const val K_LANG = "lang"
     private const val K_DIALECT = "dialect"
     private const val K_FONT = "font_style"
@@ -358,6 +366,7 @@ object KeyboardConfigStore {
             hapticStrength = p.getInt(K_HAPTIC_STR, 1).coerceIn(0, 2),
             soundEnabled = p.getBoolean(K_SOUND, false),
             oneHandedMode = readEnum(K_ONE_HAND, OneHandedMode.OFF, OneHandedMode.values()),
+            splitMode = readEnum(K_SPLIT_MODE, SplitMode.AUTO_LANDSCAPE, SplitMode.values()),
             language = readEnum(K_LANG, KeyboardLang.ENGLISH, KeyboardLang.values()),
             englishDialect = readEnum(K_DIALECT, EnglishDialect.US, EnglishDialect.values()),
             fontStyle = readEnum(K_FONT, FontStyle.NORMAL, FontStyle.values()),
@@ -406,6 +415,7 @@ object KeyboardConfigStore {
             .putInt(K_HAPTIC_STR, s.hapticStrength)
             .putBoolean(K_SOUND, s.soundEnabled)
             .putString(K_ONE_HAND, s.oneHandedMode.name)
+            .putString(K_SPLIT_MODE, s.splitMode.name)
             .putString(K_LANG, s.language.name)
             .putString(K_DIALECT, s.englishDialect.name)
             .putString(K_FONT, s.fontStyle.name)

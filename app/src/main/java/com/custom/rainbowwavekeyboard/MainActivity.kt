@@ -295,7 +295,9 @@ private fun StudioScreen() {
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.linearGradient(
-                            when (settings.glassPreset) {
+                            if (settings.splitMode == SplitMode.ON) {
+                                listOf(Color(0xFF090C18), Color(0xFF0C1022))
+                            } else when (settings.glassPreset) {
                                 GlassPreset.LIQUID_GLASS -> listOf(Color(0xFFCDE6FF), Color(0xFFE8D8FF), Color(0xFFFFE2F4))
                                 GlassPreset.FROSTED_BLUR -> listOf(Color(0xFFE8EDF3), Color(0xFFD5DCE6), Color(0xFFC4CFDE))
                                 GlassPreset.GLOSSY_CRYSTAL -> listOf(Color(0xFF0E2958), Color(0xFF1D4E94), Color(0xFF091B3A))
@@ -860,6 +862,10 @@ private fun FeaturesTab(
         Text("Fancy Font Style (WhatsApp / Insta)", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
         ChipStrip(FontStyle.values().map { "${it.label} (${it.preview})" to it }, settings.fontStyle) {
             onUpdate(settings.copy(fontStyle = it))
+        }
+        Text("Split Keyboard (Landscape / Gaming)", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
+        ChipStrip(SplitMode.values().map { it.label to it }, settings.splitMode) {
+            onUpdate(settings.copy(splitMode = it))
         }
         Text("One-Handed Mode", color = Color(0xFFB4BCD6), fontSize = 11.5.sp)
         ChipStrip(OneHandedMode.values().map { it.label to it }, settings.oneHandedMode) {

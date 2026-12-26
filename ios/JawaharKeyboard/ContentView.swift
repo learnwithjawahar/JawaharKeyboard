@@ -331,6 +331,12 @@ struct ContentView: View {
                     chip(d.label, active: settings.englishDialect == d) { var n = settings; n.englishDialect = d; update(n) }
                 }
             }
+            Text("Split Keyboard (Landscape / Gaming)").font(.caption).foregroundColor(.cyan)
+            HStack {
+                ForEach(SplitMode.allCases, id: \.self) { sm in
+                    chip(sm.label, active: settings.splitMode == sm) { var n = settings; n.splitMode = sm; update(n) }
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(FontStyle.allCases, id: \.self) { fs in

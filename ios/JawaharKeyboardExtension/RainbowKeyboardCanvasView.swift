@@ -72,7 +72,8 @@ final class RainbowKeyboardCanvasView: UIView {
             if oldValue != settings {
                 let layoutChanged = oldValue.showNumberRow != settings.showNumberRow ||
                     oldValue.language != settings.language ||
-                    oldValue.englishDialect != settings.englishDialect
+                    oldValue.englishDialect != settings.englishDialect ||
+                    oldValue.splitMode != settings.splitMode
                 if !settings.animationsEnabled {
                     ripples.removeAll()
                     particles.removeAll()
@@ -215,18 +216,62 @@ final class RainbowKeyboardCanvasView: UIView {
         buildKeys()
     }
 
+    private func isLandscapeOrientation() -> Bool {
+        if let sz = window?.windowScene?.screen.bounds.size {
+            return sz.width > sz.height
+        }
+        return traitCollection.verticalSizeClass == .compact || (bounds.width > bounds.height * 2.45)
+    }
+
+    private func isSplitActive() -> Bool {
+        let w = bounds.width, h = bounds.height
+        guard w > 20 && h > 20 else { return false }
+        switch settings.splitMode {
+        case .on: return true
+        case .off: return false
+        case .autoLandscape: return isLandscapeOrientation()
+        }
+    }
+
+    private func splitHalves() -> (left: (CGFloat, CGFloat), right: (CGFloat, CGFloat)) {
+        let w = bounds.width
+        let gapFrac: CGFloat = isLandscapeOrientation() ? 0.28 : 0.14
+        let gapW = w * gapFrac
+        let halfW = (w - gapW - 6) / 2
+        return ((3, 3 + halfW), (3 + halfW + gapW, w - 3))
+    }
+
     private func buildKeys() {
         keys.removeAll()
         let w = bounds.width
         let h = bounds.height
         guard w > 20, h > 20 else { return }
 
-        let padX: CGFloat = 2.6
+        let split = isSplitActive()
+        let halves = splitHalves()
+        let padX: CGFloat = split ? 2.1 : 2.6
         let padY: CGFloat = 3.2
         let topPad: CGFloat = 4
         let botPad: CGFloat = 4
 
         if page == .numeric {
+            if split {
+                let leftGrid: [[(String, String)]] = [[("1", "TXT:1"), ("2", "TXT:2")], [("4", "TXT:4"), ("5", "TXT:5")], [("7", "TXT:7"), ("8", "TXT:8")], [("ABC", "PAGE:ALPHA"), ("␣", "SPACE")]]
+                let rightGrid: [[(String, String)]] = [[("3", "TXT:3"), ("⌫", "DEL")], [("6", "TXT:6"), ("-", "TXT:-")], [("9", "TXT:9"), (".", "TXT:.")], [("0", "TXT:0"), (enterLabel, "ENTER")]]
+                let rh = (h - topPad - botPad) / 4
+                var idx = 0
+                for (boundsX, grid) in [(halves.left, leftGrid), (halves.right, rightGrid)] {
+                    let cw = (boundsX.1 - boundsX.0) / 2
+                    for (r, row) in grid.enumerated() {
+                        for (c, item) in row.enumerated() {
+                            let rect = CGRect(x: boundsX.0 + CGFloat(c) * cw + padX, y: topPad + CGFloat(r) * rh + padY, width: cw - padX * 2, height: rh - padY * 2)
+                            keys.append(IOSKeyDef(rect: rect, label: item.0, action: item.1, isSpecial: ["DEL", "ENTER", "PAGE:ALPHA", "SPACE"].contains(item.1), isLetter: false, index: idx))
+                            idx += 1
+                        }
+                    }
+                }
+                return
+            }
             let grid: [[(String, String)]] = [
                 [("1", "TXT:1"), ("2", "TXT:2"), ("3", "TXT:3"), ("⌫", "DEL")],
                 [("4", "TXT:4"), ("5", "TXT:5"), ("6", "TXT:6"), ("-", "TXT:-")],
@@ -286,43 +331,68 @@ final class RainbowKeyboardCanvasView: UIView {
         var curY = topPad
         var idx = 0
 
+        func emit(_ tok: String, rect: CGRect) {
+            switch tok {
+            case "SHIFT":
+                keys.append(IOSKeyDef(rect: rect, label: "⇧", action: "SHIFT", isSpecial: true, isLetter: false, index: idx))
+            case "HIMORE":
+                keys.append(IOSKeyDef(rect: rect, label: hindiPage == 0 ? "अआ" : "कख", action: "HIMORE", isSpecial: true, isLetter: false, index: idx))
+            case "DEL":
+                keys.append(IOSKeyDef(rect: rect, label: "⌫", action: "DEL", isSpecial: true, isLetter: false, index: idx))
+            case "SYM1":
+                keys.append(IOSKeyDef(rect: rect, label: "?123", action: "PAGE:SYM1", isSpecial: true, isLetter: false, index: idx))
+            case "SYM2":
+                keys.append(IOSKeyDef(rect: rect, label: "=\\<", action: "PAGE:SYM2", isSpecial: true, isLetter: false, index: idx))
+            default:
+                let disp = (page == .alpha && isLatin && shiftState != .off) ? tok.uppercased() : tok
+                let letter = page == .alpha && tok.count == 1 && (tok.first?.isLetter == true || settings.language == .hindi)
+                keys.append(IOSKeyDef(rect: rect, label: disp, action: "TXT:\(disp)", isSpecial: false, isLetter: letter, index: idx))
+            }
+            idx += 1
+        }
+
         for (tokens, weight) in rows {
             let rh = usableH * (weight / totalW)
-            let isHome = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "a"
             let isBottomEn = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "SHIFT"
-            // Exact 10.00u Z-M row: SHIFT=1.35u | z..m=7x1.00u (zero cramping) | DEL=1.65u (enlarged Backspace!)
-            let inset = isHome ? w * 0.050 : 0
             func unit(_ tok: String) -> CGFloat {
+                if split && tok == "SHIFT" { return 1.25 }
+                if split && tok == "DEL" { return 1.55 }
                 if isBottomEn && tok == "SHIFT" { return 1.35 }
                 if isBottomEn && tok == "DEL" { return 1.65 }
                 if isBottomEn { return 1.00 }
                 if tok == "DEL" { return 1.65 }
                 return ["SHIFT", "SYM1", "SYM2", "HIMORE"].contains(tok) ? 1.35 : 1.0
             }
-            let units = tokens.reduce(CGFloat(0)) { $0 + unit($1) }
-            var curX = inset
-            for tok in tokens {
-                let u = unit(tok)
-                let kw = (w - inset * 2) * (u / units)
-                let rect = CGRect(x: curX + padX, y: curY + padY, width: kw - padX * 2, height: rh - padY * 2)
-                switch tok {
-                case "SHIFT":
-                    keys.append(IOSKeyDef(rect: rect, label: "⇧", action: "SHIFT", isSpecial: true, isLetter: false, index: idx))
-                case "HIMORE":
-                    keys.append(IOSKeyDef(rect: rect, label: hindiPage == 0 ? "अआ" : "कख", action: "HIMORE", isSpecial: true, isLetter: false, index: idx))
-                case "DEL":
-                    keys.append(IOSKeyDef(rect: rect, label: "⌫", action: "DEL", isSpecial: true, isLetter: false, index: idx))
-                case "SYM1":
-                    keys.append(IOSKeyDef(rect: rect, label: "?123", action: "PAGE:SYM1", isSpecial: true, isLetter: false, index: idx))
-                case "SYM2":
-                    keys.append(IOSKeyDef(rect: rect, label: "=\\<", action: "PAGE:SYM2", isSpecial: true, isLetter: false, index: idx))
-                default:
-                    let disp = (page == .alpha && isLatin && shiftState != .off) ? tok.uppercased() : tok
-                    let letter = page == .alpha && tok.count == 1 && (tok.first?.isLetter == true || settings.language == .hindi)
-                    keys.append(IOSKeyDef(rect: rect, label: disp, action: "TXT:\(disp)", isSpecial: false, isLetter: letter, index: idx))
+            if split {
+                let mid = (tokens.count + 1) / 2
+                let leftToks = Array(tokens[0..<mid])
+                let rightToks = Array(tokens[mid..<tokens.count])
+                let lUnits = leftToks.reduce(CGFloat(0)) { $0 + unit($1) }
+                var lx = halves.left.0
+                let lw = halves.left.1 - halves.left.0
+                for tok in leftToks {
+                    let kw = lw * (unit(tok) / lUnits)
+                    emit(tok, rect: CGRect(x: lx + padX, y: curY + padY, width: kw - padX * 2, height: rh - padY * 2))
+                    lx += kw
                 }
-                idx += 1
-                curX += kw
+                let rUnits = rightToks.reduce(CGFloat(0)) { $0 + unit($1) }
+                var rx = halves.right.0
+                let rw = halves.right.1 - halves.right.0
+                for tok in rightToks {
+                    let kw = rw * (unit(tok) / rUnits)
+                    emit(tok, rect: CGRect(x: rx + padX, y: curY + padY, width: kw - padX * 2, height: rh - padY * 2))
+                    rx += kw
+                }
+            } else {
+                let isHome = page == .alpha && isLatin && tokens.count == 9 && tokens.first == "a"
+                let inset = isHome ? w * 0.050 : 0
+                let units = tokens.reduce(CGFloat(0)) { $0 + unit($1) }
+                var curX = inset
+                for tok in tokens {
+                    let kw = (w - inset * 2) * (unit(tok) / units)
+                    emit(tok, rect: CGRect(x: curX + padX, y: curY + padY, width: kw - padX * 2, height: rh - padY * 2))
+                    curX += kw
+                }
             }
             curY += rh
         }
@@ -332,6 +402,40 @@ final class RainbowKeyboardCanvasView: UIView {
         case .english: spaceTitle = settings.englishDialect == .uk ? "English (UK)" : "English (US)"
         case .hinglish: spaceTitle = "Hinglish (EN→हि)"
         case .hindi: spaceTitle = "हिन्दी"
+        }
+        if split {
+            // Dual-thumb split bottom row: BOTH halves have their own Spacebar + empty gap in center!
+            var leftBottom: [(String, String, CGFloat)] = [
+                (page == .alpha ? "?123" : "ABC", page == .alpha ? "PAGE:SYM1" : "PAGE:ALPHA", 1.25),
+                (",", "TXT:,", 0.90)
+            ]
+            if showGlobeKey {
+                leftBottom.append(("🌐", "GLOBE", 0.80))
+                leftBottom.append(("Space", "SPACE", 1.55))
+            } else {
+                leftBottom.append(("Space", "SPACE", 2.35))
+            }
+            let rightBottom: [(String, String, CGFloat)] = [
+                (settings.language == .hinglish ? "EN→हि" : "Space", "SPACE", 2.55),
+                (enterLabel, "ENTER", 1.45)
+            ]
+            let lU = leftBottom.reduce(CGFloat(0)) { $0 + $1.2 }
+            var lx = halves.left.0
+            let lw = halves.left.1 - halves.left.0
+            for (lbl, act, u) in leftBottom {
+                let bw = lw * (u / lU)
+                keys.append(IOSKeyDef(rect: CGRect(x: lx + padX, y: curY + padY, width: bw - padX * 2, height: (h - botPad) - (curY + padY)), label: lbl, action: act, isSpecial: act != "TXT:,", isLetter: false, index: idx))
+                idx += 1; lx += bw
+            }
+            let rU = rightBottom.reduce(CGFloat(0)) { $0 + $1.2 }
+            var rx = halves.right.0
+            let rw = halves.right.1 - halves.right.0
+            for (lbl, act, u) in rightBottom {
+                let bw = rw * (u / rU)
+                keys.append(IOSKeyDef(rect: CGRect(x: rx + padX, y: curY + padY, width: bw - padX * 2, height: (h - botPad) - (curY + padY)), label: lbl, action: act, isSpecial: true, isLetter: false, index: idx))
+                idx += 1; rx += bw
+            }
+            return
         }
         // Clean spacious bottom row: [?123] [ , (☺ long-press -> Emoji) ] [ === WIDE + TALL SPACE === ] [Enter]
         // Globe shown ONLY if Apple strictly requires needsInputModeSwitchKey (hidden on Face ID iPhones!).
@@ -360,6 +464,10 @@ final class RainbowKeyboardCanvasView: UIView {
 
     private func findKey(at pt: CGPoint, useBias: Bool = true) -> IOSKeyDef? {
         guard !keys.isEmpty else { return nil }
+        if isSplitActive() {
+            let halves = splitHalves()
+            if pt.x > halves.left.1 && pt.x < halves.right.0 { return nil }
+        }
         if !settings.precisionTouchMode {
             if let hit = keys.first(where: { $0.rect.contains(pt) }) { return hit }
             return keys.min(by: {
@@ -483,6 +591,7 @@ final class RainbowKeyboardCanvasView: UIView {
         for t in touches {
             let pt = t.location(in: self)
             let hit = findKey(at: pt, useBias: true)
+            if hit == nil && isSplitActive() { continue }
             let state = ActiveIOSTouch(key: hit, downPoint: pt, downTime: now)
             activeTouches[ObjectIdentifier(t)] = state
             spawnSplash(at: pt, key: hit)
@@ -568,46 +677,63 @@ final class RainbowKeyboardCanvasView: UIView {
         let now = CACurrentMediaTime()
         let palette = settings.activePalette
 
-        // 1. Distinct translucent backdrop per theme (letting native iOS 26 UIGlassEffect / UIBlurEffect shine underneath)
+        // 1. Distinct translucent backdrop per theme (clips to left/right thumb panels when split!)
         let op = max(0.15, min(0.90, CGFloat(settings.glassOpacity) / 100.0))
-        switch settings.glassPreset {
-        case .liquidGlass:
-            let bgGrad = [UIColor.fromHex(0xCDE5FF, alpha: 0.20 + op * 0.28).cgColor,
-                          UIColor.fromHex(0xE3D8FF, alpha: 0.16 + op * 0.26).cgColor,
-                          UIColor.fromHex(0xFFE1F3, alpha: 0.20 + op * 0.28).cgColor] as CFArray
-            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 0.5, 1]) {
-                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: w, y: h), options: [])
-            }
-            // Outer thick 3D molded quartz bezel frame
-            let outer = UIBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 14)
-            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.86).cgColor)
-            ctx.setLineWidth(2.0); ctx.addPath(outer.cgPath); ctx.strokePath()
-            let inner = UIBezierPath(roundedRect: bounds.insetBy(dx: 3.6, dy: 3.6), cornerRadius: 12)
-            ctx.setStrokeColor(UIColor.fromHex(0x4A72A8, alpha: 0.24).cgColor)
-            ctx.setLineWidth(1.1); ctx.addPath(inner.cgPath); ctx.strokePath()
-        case .frostedBlur:
-            let bgGrad = [UIColor.fromHex(0xEEF2F7, alpha: 0.44 + op * 0.40).cgColor,
-                          UIColor.fromHex(0xCBD5E3, alpha: 0.44 + op * 0.40).cgColor] as CFArray
-            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
-                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [])
-            }
-        case .glossyCrystal:
-            let bgGrad = [UIColor.fromHex(0x1A4380, alpha: 0.42 + op * 0.40).cgColor,
-                          UIColor.fromHex(0x0C224A, alpha: 0.46 + op * 0.40).cgColor] as CFArray
-            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
-                ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [])
-            }
-        case .midnightDarkGlass:
-            ctx.setFillColor(UIColor.fromHex(0x101526, alpha: 0.36 + op * 0.48).cgColor)
-            ctx.fill(bounds)
-        case .rainbowWaveGlass:
-            ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex, alpha: 0.22 + op * 0.38).cgColor)
-            ctx.fill(bounds)
-        case .cleanMinimal:
-            ctx.setFillColor(UIColor.fromHex(0x111422, alpha: 0.92).cgColor)
-            ctx.fill(bounds)
+        let drawPanels: [CGRect]
+        if isSplitActive() {
+            let halves = splitHalves()
+            drawPanels = [
+                CGRect(x: halves.left.0, y: 2, width: halves.left.1 - halves.left.0, height: h - 4),
+                CGRect(x: halves.right.0, y: 2, width: halves.right.1 - halves.right.0, height: h - 4)
+            ]
+        } else {
+            drawPanels = [bounds]
         }
-        if settings.glassPreset == .rainbowWaveGlass && settings.animationsEnabled && settings.animBgMotion {
+        for panel in drawPanels {
+            ctx.saveGState()
+            if isSplitActive() {
+                let pClip = UIBezierPath(roundedRect: panel, cornerRadius: 14)
+                ctx.addPath(pClip.cgPath); ctx.clip()
+            }
+            switch settings.glassPreset {
+            case .liquidGlass:
+                let bgGrad = [UIColor.fromHex(0xCDE5FF, alpha: 0.20 + op * 0.28).cgColor,
+                              UIColor.fromHex(0xE3D8FF, alpha: 0.16 + op * 0.26).cgColor,
+                              UIColor.fromHex(0xFFE1F3, alpha: 0.20 + op * 0.28).cgColor] as CFArray
+                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 0.5, 1]) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: panel.minX, y: panel.minY), end: CGPoint(x: panel.maxX, y: panel.maxY), options: [])
+                }
+                let outer = UIBezierPath(roundedRect: panel.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 14)
+                ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.86).cgColor)
+                ctx.setLineWidth(2.0); ctx.addPath(outer.cgPath); ctx.strokePath()
+                let inner = UIBezierPath(roundedRect: panel.insetBy(dx: 3.6, dy: 3.6), cornerRadius: 12)
+                ctx.setStrokeColor(UIColor.fromHex(0x4A72A8, alpha: 0.24).cgColor)
+                ctx.setLineWidth(1.1); ctx.addPath(inner.cgPath); ctx.strokePath()
+            case .frostedBlur:
+                let bgGrad = [UIColor.fromHex(0xEEF2F7, alpha: 0.44 + op * 0.40).cgColor,
+                              UIColor.fromHex(0xCBD5E3, alpha: 0.44 + op * 0.40).cgColor] as CFArray
+                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: panel.minX, y: panel.minY), end: CGPoint(x: panel.minX, y: panel.maxY), options: [])
+                }
+            case .glossyCrystal:
+                let bgGrad = [UIColor.fromHex(0x1A4380, alpha: 0.42 + op * 0.40).cgColor,
+                              UIColor.fromHex(0x0C224A, alpha: 0.46 + op * 0.40).cgColor] as CFArray
+                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgGrad, locations: [0, 1]) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: panel.minX, y: panel.minY), end: CGPoint(x: panel.minX, y: panel.maxY), options: [])
+                }
+            case .midnightDarkGlass:
+                ctx.setFillColor(UIColor.fromHex(0x101526, alpha: 0.36 + op * 0.48).cgColor)
+                ctx.fill(panel)
+            case .rainbowWaveGlass:
+                ctx.setFillColor(UIColor.fromHex(settings.theme.bgBaseHex, alpha: 0.22 + op * 0.38).cgColor)
+                ctx.fill(panel)
+            case .cleanMinimal:
+                ctx.setFillColor(UIColor.fromHex(0x111422, alpha: 0.92).cgColor)
+                ctx.fill(panel)
+            }
+            ctx.restoreGState()
+        }
+        if settings.glassPreset == .rainbowWaveGlass && settings.animationsEnabled && settings.animBgMotion && !isSplitActive() {
             drawAtmosphere(ctx, w: w, h: h, palette: palette)
         }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4.1",
-  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.4.1/JawaharKeyboard-v1.4.1-release.apk",
-  "sha256": "f16081c71e934d408cc28e0f71bf8b4f00783f48cb23cf20adb9f9979369dd76",
-  "notes": "v1.4.1: Distinct Liquid Glass (3D clear molded double-bevel + lavender Enter pill), Frosted (matte sandblasted grain, zero shine), and Glossy Effect (wet sapphire lacquer + hard-edged mirror dome) on Android & iOS; matching suggestion bar pills; fixed popup LinearGradient crash (0x80FFFFFF.toInt())."
+  "versionCode": 7,
+  "versionName": "1.4.2",
+  "apkUrl": "https://github.com/learnwithjawahar/JawaharKeyboard/releases/download/v1.4.2/JawaharKeyboard-v1.4.2-release.apk",
+  "sha256": "27b74752ec952d700ae48343312570b129d5a4d22f395ce0658391ad72f51129",
+  "notes": "v1.4.2: Landscape & Gaming Split Keyboard (Android & iOS) — Auto-splits into two balanced thumb halves with a wide empty transparent center gap (28% in landscape, 14% forced portrait) and dual Spacebars on both sides. Includes Split Mode toggle (Auto Landscape / Always Split / Off) in Features and in-keyboard Quick Settings."
 }

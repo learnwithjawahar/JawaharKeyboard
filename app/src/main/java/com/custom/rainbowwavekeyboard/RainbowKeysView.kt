@@ -133,6 +133,7 @@ class RainbowKeysView(
             }
             val layoutChanged = prev.showNumberRow != value.showNumberRow ||
                 prev.oneHandedMode != value.oneHandedMode ||
+                prev.splitMode != value.splitMode ||
                 prev.language != value.language ||
                 prev.englishDialect != value.englishDialect
             if (layoutChanged && width > 0 && height > 0) buildKeys()
@@ -373,6 +374,12 @@ class RainbowKeysView(
         }
     }
 
+    private fun isLandscapeNow(): Boolean =
+        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    private fun isSplitActiveNow(): Boolean =
+        width > 20 && height > 20 && KeyboardGeometry.isSplitActive(settings.splitMode, isLandscapeNow())
+
     private fun buildKeys() {
         keys.clear()
         keyHitboxes.clear()
@@ -381,16 +388,17 @@ class RainbowKeysView(
         val totalH = height.toFloat()
         if (totalW <= 10f || totalH <= 10f) return
 
-        val kb = keyboardBounds()
+        val split = isSplitActiveNow()
+        val kb = if (split) RectF(0f, 0f, totalW, totalH) else keyboardBounds()
         val kwTotal = kb.width() - 6f * d
         val kbLeft = kb.left + 3f * d
-        val padX = 2.8f * d
+        val padX = if (split) 2.2f * d else 2.8f * d
         val padY = 3.5f * d
         val topPad = 6f * d
         val botPad = 5f * d
 
-        // Build side controls when one-handed mode is active.
-        if (settings.oneHandedMode != OneHandedMode.OFF) {
+        // Build side controls when one-handed mode is active (ignored while split is active).
+        if (!split && settings.oneHandedMode != OneHandedMode.OFF) {
             val sx1 = if (settings.oneHandedMode == OneHandedMode.LEFT) kb.right + 4f * d else 4f * d
             val sx2 = if (settings.oneHandedMode == OneHandedMode.LEFT) totalW - 4f * d else kb.left - 4f * d
             val midY = totalH * 0.5f
@@ -406,7 +414,7 @@ class RainbowKeysView(
         }
 
         if (page == KeyboardPage.NUMERIC) {
-            buildNumericPad(kb, padX, padY, topPad, botPad)
+            buildNumericPad(kb, padX, padY, topPad, botPad, split)
             return
         }
 
@@ -457,23 +465,62 @@ class RainbowKeysView(
         val usableH = totalH - topPad - botPad
         var curY = topPad
         var keyIdx = 0
+        val (leftBounds, rightBounds) = KeyboardGeometry.splitBounds(totalW, isLandscapeNow(), 3f * d)
 
-        rowsSpec.forEachIndexed { rIdx, (tokens, weight) ->
+        fun emitToken(tok: String, rect: RectF) {
+            val key = when (tok) {
+                "SHIFT" -> {
+                    val lbl = when (shiftState) {
+                        ShiftState.OFF -> "⇧"
+                        ShiftState.ON -> "⬆"
+                        ShiftState.CAPS_LOCK -> "⇪"
+                    }
+                    KeyDef(rect, lbl, "SHIFT", isSpecial = true, index = keyIdx++)
+                }
+                "HIMORE" -> KeyDef(rect, if (hindiPage == 0) "अआ" else "कख", "HIMORE", isSpecial = true, index = keyIdx++)
+                "DEL" -> KeyDef(rect, "⌫", "DEL", isSpecial = true, index = keyIdx++)
+                "SYM1" -> KeyDef(rect, "?123", "PAGE:SYM1", isSpecial = true, index = keyIdx++)
+                "SYM2" -> KeyDef(rect, "=\\<", "PAGE:SYM2", isSpecial = true, index = keyIdx++)
+                else -> {
+                    val disp = if (page == KeyboardPage.ALPHA &&
+                        isLatinAlpha &&
+                        shiftState != ShiftState.OFF &&
+                        tok.length == 1 && tok[0].isLetter()
+                    ) tok.uppercase() else tok
+                    val alts = alternatesMap[tok.lowercase()]?.let { list ->
+                        if (shiftState != ShiftState.OFF) list.map { it.uppercase() } else list
+                    } ?: emptyList()
+                    val showHint = !settings.showNumberRow && page == KeyboardPage.ALPHA &&
+                        isLatinAlpha &&
+                        tok in listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+                    val hintText = if (showHint) alts.firstOrNull() else null
+                    KeyDef(
+                        rect = rect,
+                        label = disp,
+                        action = "TXT:$disp",
+                        hint = hintText,
+                        alternates = alts,
+                        isSpecial = false,
+                        isLetter = page == KeyboardPage.ALPHA && tok.length == 1 && (tok[0].isLetter() || settings.language == KeyboardLang.HINDI),
+                        index = keyIdx++
+                    )
+                }
+            }
+            keys.add(key)
+        }
+
+        rowsSpec.forEach { (tokens, weight) ->
             val rh = usableH * (weight / totalWeight)
             val y1 = curY + padY
             val y2 = curY + rh - padY
 
-            val isHomeRowEn = page == KeyboardPage.ALPHA &&
-                isLatinAlpha &&
-                tokens.size == 9 && tokens.first() == "a"
             val isBottomAlphaEn = page == KeyboardPage.ALPHA &&
                 isLatinAlpha &&
                 tokens.size == 9 && tokens.first() == "SHIFT"
-            // Exact 10.00u Z-M row: SHIFT=1.35u | z..m=7x1.00u (zero cramping) | DEL=1.65u (enlarged Backspace!)
-            val sideInset = if (isHomeRowEn) kwTotal * 0.050f else 0f
-            val rowW = kwTotal - sideInset * 2f
 
             fun tokenUnits(tok: String): Float = when {
+                split && tok == "SHIFT" -> 1.25f
+                split && tok == "DEL" -> 1.55f
                 isBottomAlphaEn && tok == "SHIFT" -> KeyboardGeometry.SHIFT_UNITS
                 isBottomAlphaEn && tok == "DEL" -> KeyboardGeometry.BACKSPACE_UNITS
                 isBottomAlphaEn -> KeyboardGeometry.LETTER_UNITS
@@ -482,57 +529,41 @@ class RainbowKeysView(
                 else -> 1f
             }
 
-            val totalUnits = tokens.sumOf { tokenUnits(it).toDouble() }.toFloat()
-            var curX = kbLeft + sideInset
-
-            tokens.forEach { tok ->
-                val kw = rowW * (tokenUnits(tok) / totalUnits)
-                val rect = RectF(curX + padX, y1, curX + kw - padX, y2)
-                val key = when (tok) {
-                    "SHIFT" -> {
-                        val lbl = when (shiftState) {
-                            ShiftState.OFF -> "⇧"
-                            ShiftState.ON -> "⬆"
-                            ShiftState.CAPS_LOCK -> "⇪"
-                        }
-                        KeyDef(rect, lbl, "SHIFT", isSpecial = true, index = keyIdx++)
-                    }
-                    "HIMORE" -> KeyDef(rect, if (hindiPage == 0) "अआ" else "कख", "HIMORE", isSpecial = true, index = keyIdx++)
-                    "DEL" -> KeyDef(rect, "⌫", "DEL", isSpecial = true, index = keyIdx++)
-                    "SYM1" -> KeyDef(rect, "?123", "PAGE:SYM1", isSpecial = true, index = keyIdx++)
-                    "SYM2" -> KeyDef(rect, "=\\<", "PAGE:SYM2", isSpecial = true, index = keyIdx++)
-                    else -> {
-                        val disp = if (page == KeyboardPage.ALPHA &&
-                            isLatinAlpha &&
-                            shiftState != ShiftState.OFF &&
-                            tok.length == 1 && tok[0].isLetter()
-                        ) tok.uppercase() else tok
-                        val alts = alternatesMap[tok.lowercase()]?.let { list ->
-                            if (shiftState != ShiftState.OFF) list.map { it.uppercase() } else list
-                        } ?: emptyList()
-                        val showHint = !settings.showNumberRow && page == KeyboardPage.ALPHA &&
-                            isLatinAlpha &&
-                            tok in listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
-                        val hintText = if (showHint) alts.firstOrNull() else null
-                        KeyDef(
-                            rect = rect,
-                            label = disp,
-                            action = "TXT:$disp",
-                            hint = hintText,
-                            alternates = alts,
-                            isSpecial = false,
-                            isLetter = page == KeyboardPage.ALPHA && tok.length == 1 && (tok[0].isLetter() || settings.language == KeyboardLang.HINDI),
-                            index = keyIdx++
-                        )
-                    }
+            if (split) {
+                val (leftToks, rightToks) = KeyboardGeometry.splitRowTokens(tokens)
+                val lUnits = leftToks.sumOf { tokenUnits(it).toDouble() }.toFloat()
+                var lx = leftBounds.first
+                val lwTotal = leftBounds.second - leftBounds.first
+                leftToks.forEach { tok ->
+                    val kw = lwTotal * (tokenUnits(tok) / lUnits)
+                    emitToken(tok, RectF(lx + padX, y1, lx + kw - padX, y2))
+                    lx += kw
                 }
-                keys.add(key)
-                curX += kw
+                val rUnits = rightToks.sumOf { tokenUnits(it).toDouble() }.toFloat()
+                var rx = rightBounds.first
+                val rwTotal = rightBounds.second - rightBounds.first
+                rightToks.forEach { tok ->
+                    val kw = rwTotal * (tokenUnits(tok) / rUnits)
+                    emitToken(tok, RectF(rx + padX, y1, rx + kw - padX, y2))
+                    rx += kw
+                }
+            } else {
+                val isHomeRowEn = page == KeyboardPage.ALPHA &&
+                    isLatinAlpha &&
+                    tokens.size == 9 && tokens.first() == "a"
+                val sideInset = if (isHomeRowEn) kwTotal * 0.050f else 0f
+                val rowW = kwTotal - sideInset * 2f
+                val totalUnits = tokens.sumOf { tokenUnits(it).toDouble() }.toFloat()
+                var curX = kbLeft + sideInset
+                tokens.forEach { tok ->
+                    val kw = rowW * (tokenUnits(tok) / totalUnits)
+                    emitToken(tok, RectF(curX + padX, y1, curX + kw - padX, y2))
+                    curX += kw
+                }
             }
             curY += rh
         }
 
-        // Clean spacious bottom row: [?123] [ , (☺ long-press -> Emoji) ] [ === WIDE + TALL SPACE === ] [Enter]
         val bTop = curY + padY
         val bBot = totalH - botPad
         val spaceTitle = when (settings.language) {
@@ -540,29 +571,59 @@ class RainbowKeysView(
             KeyboardLang.HINGLISH -> "Hinglish (EN→हि)"
             KeyboardLang.HINDI -> "हिन्दी"
         }
-        val bottomSpecs = listOf(
-            Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", KeyboardGeometry.BOTTOM_SYM_UNITS),
-            Triple(",", "TXT:,", KeyboardGeometry.BOTTOM_COMMA_UNITS),
-            Triple(spaceTitle, "SPACE", KeyboardGeometry.BOTTOM_SPACE_UNITS),
-            Triple(enterLabel, "ENTER", KeyboardGeometry.BOTTOM_ENTER_UNITS)
-        )
-        val totalBUnits = bottomSpecs.sumOf { it.third.toDouble() }.toFloat()
-        var bx = kbLeft
-        bottomSpecs.forEach { (lbl, act, u) ->
-            val bw = kwTotal * (u / totalBUnits)
-            val rect = RectF(bx + padX, bTop, bx + bw - padX, bBot)
-            keys.add(
-                KeyDef(
-                    rect = rect,
-                    label = lbl,
-                    action = act,
-                    hint = if (act == "TXT:,") "☺" else null,
-                    alternates = emptyList(),
-                    isSpecial = act != "TXT:,",
-                    index = keyIdx++
-                )
+
+        if (split) {
+            // Dual-thumb Split bottom row: BOTH halves have their own Spacebar + empty gap between!
+            val leftBottom = listOf(
+                Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", 1.25f),
+                Triple(",", "TXT:,", 0.90f),
+                Triple("Space", "SPACE", 2.35f)
             )
-            bx += bw
+            val rightBottom = listOf(
+                Triple(if (settings.language == KeyboardLang.HINGLISH) "EN→हि" else "Space", "SPACE", 2.55f),
+                Triple(enterLabel, "ENTER", 1.45f)
+            )
+            val lUnits = leftBottom.sumOf { it.third.toDouble() }.toFloat()
+            var lx = leftBounds.first
+            val lwTotal = leftBounds.second - leftBounds.first
+            leftBottom.forEach { (lbl, act, u) ->
+                val bw = lwTotal * (u / lUnits)
+                keys.add(KeyDef(RectF(lx + padX, bTop, lx + bw - padX, bBot), lbl, act, hint = if (act == "TXT:,") "☺" else null, isSpecial = act != "TXT:,", index = keyIdx++))
+                lx += bw
+            }
+            val rUnits = rightBottom.sumOf { it.third.toDouble() }.toFloat()
+            var rx = rightBounds.first
+            val rwTotal = rightBounds.second - rightBounds.first
+            rightBottom.forEach { (lbl, act, u) ->
+                val bw = rwTotal * (u / rUnits)
+                keys.add(KeyDef(RectF(rx + padX, bTop, rx + bw - padX, bBot), lbl, act, isSpecial = true, index = keyIdx++))
+                rx += bw
+            }
+        } else {
+            val bottomSpecs = listOf(
+                Triple(if (page == KeyboardPage.ALPHA) "?123" else "ABC", if (page == KeyboardPage.ALPHA) "PAGE:SYM1" else "PAGE:ALPHA", KeyboardGeometry.BOTTOM_SYM_UNITS),
+                Triple(",", "TXT:,", KeyboardGeometry.BOTTOM_COMMA_UNITS),
+                Triple(spaceTitle, "SPACE", KeyboardGeometry.BOTTOM_SPACE_UNITS),
+                Triple(enterLabel, "ENTER", KeyboardGeometry.BOTTOM_ENTER_UNITS)
+            )
+            val totalBUnits = bottomSpecs.sumOf { it.third.toDouble() }.toFloat()
+            var bx = kbLeft
+            bottomSpecs.forEach { (lbl, act, u) ->
+                val bw = kwTotal * (u / totalBUnits)
+                val rect = RectF(bx + padX, bTop, bx + bw - padX, bBot)
+                keys.add(
+                    KeyDef(
+                        rect = rect,
+                        label = lbl,
+                        action = act,
+                        hint = if (act == "TXT:,") "☺" else null,
+                        alternates = emptyList(),
+                        isSpecial = act != "TXT:,",
+                        index = keyIdx++
+                    )
+                )
+                bx += bw
+            }
         }
 
         // Sync pure-Kotlin precision hitboxes with exact rendered rectangles.
@@ -571,7 +632,27 @@ class RainbowKeysView(
         }
     }
 
-    private fun buildNumericPad(kb: RectF, padX: Float, padY: Float, topPad: Float, botPad: Float) {
+    private fun buildNumericPad(kb: RectF, padX: Float, padY: Float, topPad: Float, botPad: Float, split: Boolean = false) {
+        if (split) {
+            val leftGrid = listOf(listOf("1" to "TXT:1", "2" to "TXT:2"), listOf("4" to "TXT:4", "5" to "TXT:5"), listOf("7" to "TXT:7", "8" to "TXT:8"), listOf("ABC" to "PAGE:ALPHA", "␣" to "SPACE"))
+            val rightGrid = listOf(listOf("3" to "TXT:3", "⌫" to "DEL"), listOf("6" to "TXT:6", "-" to "TXT:-"), listOf("9" to "TXT:9", "." to "TXT:."), listOf("0" to "TXT:0", enterLabel to "ENTER"))
+            val (lB, rB) = KeyboardGeometry.splitBounds(kb.width(), isLandscapeNow(), 3f * d)
+            val rh = (kb.height() - topPad - botPad) / 4f
+            var idx = 0
+            listOf(lB to leftGrid, rB to rightGrid).forEach { (bounds, grid) ->
+                val cw = (bounds.second - bounds.first) / 2f
+                grid.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, (lbl, act) ->
+                        val rect = RectF(bounds.first + c * cw + padX, topPad + r * rh + padY, bounds.first + (c + 1) * cw - padX, topPad + (r + 1) * rh - padY)
+                        keys.add(KeyDef(rect, lbl, act, alternates = alternatesMap[lbl] ?: emptyList(), isSpecial = act in listOf("DEL", "ENTER", "PAGE:ALPHA", "SPACE"), index = idx++))
+                    }
+                }
+            }
+            keys.forEach { k ->
+                keyHitboxes.add(KeyHitbox(keyUniqueId(k), k.label, k.action, k.rect.left, k.rect.top, k.rect.right, k.rect.bottom, k.isLetter))
+            }
+            return
+        }
         val grid = listOf(
             listOf("1" to "TXT:1", "2" to "TXT:2", "3" to "TXT:3", "⌫" to "DEL"),
             listOf("4" to "TXT:4", "5" to "TXT:5", "6" to "TXT:6", "-" to "TXT:-"),
@@ -772,8 +853,13 @@ class RainbowKeysView(
 
     private fun findKeyAt(x: Float, y: Float, useBias: Boolean = true): KeyDef? {
         sideControls.firstOrNull { it.rect.contains(x, y) }?.let { return it }
-        val kb = keyboardBounds()
-        if (!kb.contains(x, y)) return null
+        if (isSplitActiveNow()) {
+            val (lB, rB) = KeyboardGeometry.splitBounds(width.toFloat(), isLandscapeNow(), 3f * d)
+            if (x > lB.second && x < rB.first) return null
+        } else {
+            val kb = keyboardBounds()
+            if (!kb.contains(x, y)) return null
+        }
         val hit = TypingAccuracyEngine.resolveKey(
             x = x,
             y = y,
@@ -843,6 +929,10 @@ class RainbowKeysView(
                 }
 
                 val hit = findKeyAt(x, y, useBias = true)
+                if (hit == null && isSplitActiveNow()) {
+                    // Empty middle gap stays totally inert so games/apps aren't visually splashed over.
+                    return true
+                }
                 val p = ActivePointer(pid, x, y, x, y, System.currentTimeMillis(), hit)
                 pointers[pid] = p
 
@@ -1219,8 +1309,38 @@ class RainbowKeysView(
             GlassPreset.CLEAN_MINIMAL -> Triple(0xFF141726.toInt(), 0xFF111422.toInt(), 0xFF0E111E.toInt())
         }
 
+        if (isSplitActiveNow()) {
+            val (lB, rB) = KeyboardGeometry.splitBounds(w, isLandscapeNow(), 3f * d)
+            val panelR = 14f * d
+            listOf(lB, rB).forEach { (px1, px2) ->
+                canvas.save()
+                iconPath.reset()
+                iconPath.addRoundRect(px1, 2f * d, px2, h - 2f * d, panelR, panelR, Path.Direction.CW)
+                canvas.clipPath(iconPath)
+                drawSingleBackdrop(canvas, px1, px2, h, palette, bgAlpha, topTint, midTint, botTint, blurNorm, gloss)
+                canvas.restore()
+            }
+            return
+        }
+        drawSingleBackdrop(canvas, 0f, w, h, palette, bgAlpha, topTint, midTint, botTint, blurNorm, gloss)
+    }
+
+    private fun drawSingleBackdrop(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        h: Float,
+        palette: IntArray,
+        bgAlpha: Int,
+        topTint: Int,
+        midTint: Int,
+        botTint: Int,
+        blurNorm: Float,
+        gloss: Float
+    ) {
+        val w = right - left
         bgPaint.shader = LinearGradient(
-            0f, 0f, w, h,
+            left, 0f, right, h,
             intArrayOf(
                 RainbowColorEngine.withAlpha(topTint, bgAlpha),
                 RainbowColorEngine.withAlpha(midTint, (bgAlpha * 0.90f).toInt()),
@@ -1229,7 +1349,7 @@ class RainbowKeysView(
             floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        canvas.drawRect(left, 0f, right, h, bgPaint)
 
         // Distinct surface finish per theme:
         // - LIQUID_GLASS: luminous pastel caustic pools + thick 3D molded double-bevel glass frame
@@ -1237,76 +1357,72 @@ class RainbowKeysView(
         // - GLOSSY_CRYSTAL: mirror-smooth wet sapphire lacquer top sheen (zero grain!)
         when (settings.glassPreset) {
             GlassPreset.LIQUID_GLASS -> {
-                // Soft pastel cyan & pink-lavender optical refraction washes behind clear keys
                 val c1 = 0xFF8BE4FF.toInt()
                 val c2 = 0xFFE8B4FF.toInt()
                 val dx = sin(animTimeSec * 0.42f).toFloat() * w * 0.06f
                 orbPaint.shader = RadialGradient(
-                    w * 0.24f + dx, h * 0.36f, w * 0.42f,
+                    left + w * 0.24f + dx, h * 0.36f, w * 0.46f,
                     intArrayOf(RainbowColorEngine.withAlpha(c1, 72), 0x00FFFFFF),
                     null, Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(w * 0.24f + dx, h * 0.36f, w * 0.42f, orbPaint)
+                canvas.drawCircle(left + w * 0.24f + dx, h * 0.36f, w * 0.46f, orbPaint)
                 orbPaint.shader = RadialGradient(
-                    w * 0.78f - dx, h * 0.62f, w * 0.44f,
+                    left + w * 0.78f - dx, h * 0.62f, w * 0.48f,
                     intArrayOf(RainbowColorEngine.withAlpha(c2, 74), 0x00FFFFFF),
                     null, Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(w * 0.78f - dx, h * 0.62f, w * 0.44f, orbPaint)
+                canvas.drawCircle(left + w * 0.78f - dx, h * 0.62f, w * 0.48f, orbPaint)
 
-                // Outer thick 3D molded quartz bezel frame (matches reference frame!)
                 val frameR = 14f * d
                 val pad = 1.6f * d
                 rimPaint.shader = LinearGradient(
-                    0f, 0f, w, h,
+                    left, 0f, right, h,
                     intArrayOf(0xEEFFFFFF.toInt(), 0xB89AE6FF.toInt(), 0xCCFFFFFF.toInt()),
                     floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
                 )
                 rimPaint.strokeWidth = 2.0f * d
-                canvas.drawRoundRect(pad, pad, w - pad, h - pad, frameR, frameR, rimPaint)
+                canvas.drawRoundRect(left + pad, pad, right - pad, h - pad, frameR, frameR, rimPaint)
                 rimPaint.shader = null
                 rimPaint.color = 0x364A72A8
                 rimPaint.strokeWidth = 1.2f * d
-                canvas.drawRoundRect(pad + 2.2f * d, pad + 2.2f * d, w - pad - 2.2f * d, h - pad - 2.2f * d, frameR - 2f * d, frameR - 2f * d, rimPaint)
+                canvas.drawRoundRect(left + pad + 2.2f * d, pad + 2.2f * d, right - pad - 2.2f * d, h - pad - 2.2f * d, frameR - 2f * d, frameR - 2f * d, rimPaint)
                 return
             }
             GlassPreset.FROSTED_BLUR -> {
-                // Heavy matte sandblasted frosted micro-grain (no glossy streak, no iridescence!)
                 grainPaint.shader = frostedGrainShader
                 grainPaint.alpha = (165 + blurNorm * 82).toInt().coerceIn(135, 248)
-                canvas.drawRect(0f, 0f, w, h, grainPaint)
+                canvas.drawRect(left, 0f, right, h, grainPaint)
                 return
             }
             GlassPreset.GLOSSY_CRYSTAL -> {
-                // Mirror-smooth wet lacquer sheen sweeping diagonally across backdrop (zero matte grain!)
                 if (gloss > 0.05f) {
                     glossPaint.shader = LinearGradient(
-                        0f, 0f, w * 0.4f, h * 0.52f,
+                        left, 0f, left + w * 0.4f, h * 0.52f,
                         RainbowColorEngine.withAlpha(Color.WHITE, (76 * gloss).toInt()),
                         0x00FFFFFF,
                         Shader.TileMode.CLAMP
                     )
-                    canvas.drawRect(0f, 0f, w, h * 0.52f, glossPaint)
+                    canvas.drawRect(left, 0f, right, h * 0.52f, glossPaint)
                 }
                 return
             }
             GlassPreset.MIDNIGHT_DARK_GLASS -> {
                 grainPaint.shader = frostedGrainShader
                 grainPaint.alpha = (72 + blurNorm * 95).toInt().coerceIn(42, 185)
-                canvas.drawRect(0f, 0f, w, h, grainPaint)
+                canvas.drawRect(left, 0f, right, h, grainPaint)
                 orbPaint.shader = RadialGradient(
-                    w * 0.3f, h * 0.38f, w * 0.36f,
+                    left + w * 0.3f, h * 0.38f, w * 0.36f,
                     intArrayOf(RainbowColorEngine.withAlpha(0xFF9FB8FF.toInt(), (30 + 30 * gloss).toInt()), 0x00FFFFFF),
                     null, Shader.TileMode.CLAMP
                 )
-                canvas.drawCircle(w * 0.3f, h * 0.38f, w * 0.36f, orbPaint)
+                canvas.drawCircle(left + w * 0.3f, h * 0.38f, w * 0.36f, orbPaint)
                 return
             }
             GlassPreset.CLEAN_MINIMAL -> return
             GlassPreset.RAINBOW_WAVE_GLASS -> {
                 grainPaint.shader = frostedGrainShader
                 grainPaint.alpha = (55 + blurNorm * 80).toInt().coerceIn(32, 155)
-                canvas.drawRect(0f, 0f, w, h, grainPaint)
+                canvas.drawRect(left, 0f, right, h, grainPaint)
             }
         }
 

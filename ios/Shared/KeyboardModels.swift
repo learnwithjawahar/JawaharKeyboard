@@ -172,6 +172,17 @@ enum EnglishDialect: String, CaseIterable, Codable {
     var label: String { self == .uk ? "English (UK)" : "English (US)" }
 }
 
+enum SplitMode: String, CaseIterable, Codable {
+    case autoLandscape, on, off
+    var label: String {
+        switch self {
+        case .autoLandscape: return "Auto Landscape"
+        case .on: return "Always Split"
+        case .off: return "Off"
+        }
+    }
+}
+
 enum FontStyle: String, CaseIterable, Codable {
     case normal, bold, italic, boldItalic, sansBold, sansItalic, script, boldScript
     case doubleStruck, monospace, fraktur, bubble, wide, smallCaps
@@ -300,6 +311,7 @@ struct KeyboardSettings: Codable, Equatable {
     var hapticEnabled: Bool = true
     var language: KeyboardLang = .english
     var englishDialect: EnglishDialect = .us
+    var splitMode: SplitMode = .autoLandscape
     var fontStyle: FontStyle = .normal
     // Liquid Glass & Frosted Blur controls (default active on fresh install & upgrade)
     var glassPreset: GlassPreset = .liquidGlass

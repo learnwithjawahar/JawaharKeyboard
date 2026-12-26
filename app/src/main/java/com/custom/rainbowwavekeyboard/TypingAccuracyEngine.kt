@@ -74,6 +74,31 @@ object KeyboardGeometry {
     const val BOTTOM_ROW_HEIGHT_WEIGHT = 1.22f // noticeably taller than 1.0f letter rows (+8-11dp)
 
     val bottomRowTokens: List<String> = listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER")
+
+    /** Split keyboard activates automatically in real landscape orientation unless turned off. */
+    fun isSplitActive(mode: SplitMode, isLandscape: Boolean): Boolean = when (mode) {
+        SplitMode.ON -> true
+        SplitMode.OFF -> false
+        SplitMode.AUTO_LANDSCAPE -> isLandscape
+    }
+
+    /** Returns ((leftStart, leftEnd), (rightStart, rightEnd)) leaving a clean empty center gap. */
+    fun splitBounds(totalW: Float, isLandscape: Boolean, sidePad: Float = 0f): Pair<Pair<Float, Float>, Pair<Float, Float>> {
+        val gapFrac = if (isLandscape) 0.28f else 0.14f
+        val gapW = totalW * gapFrac
+        val halfW = (totalW - gapW - sidePad * 2f) / 2f
+        val leftStart = sidePad
+        val leftEnd = leftStart + halfW
+        val rightStart = leftEnd + gapW
+        val rightEnd = totalW - sidePad
+        return (leftStart to leftEnd) to (rightStart to rightEnd)
+    }
+
+    /** Balanced two-thumb row split (QWERTY: q-t|y-p, a-g|h-l, SHIFT z-v|b-m DEL, 1-5|6-0). */
+    fun splitRowTokens(tokens: List<String>): Pair<List<String>, List<String>> {
+        val mid = (tokens.size + 1) / 2
+        return tokens.subList(0, mid) to tokens.subList(mid, tokens.size)
+    }
 }
 
 /**

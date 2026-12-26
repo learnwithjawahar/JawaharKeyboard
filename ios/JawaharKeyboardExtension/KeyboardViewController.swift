@@ -160,6 +160,10 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
     }
 
     private func applyBackdropMaterial() {
+        let isSplit = settings.splitMode == .on ||
+            (settings.splitMode == .autoLandscape && traitCollection.verticalSizeClass == .compact)
+        backdropBlurView.isHidden = isSplit
+        if isSplit { return }
         if #available(iOS 26.0, *),
            settings.glassPreset == .liquidGlass || settings.glassPreset == .rainbowWaveGlass {
             backdropBlurView.effect = UIGlassEffect(style: .regular)
@@ -273,6 +277,26 @@ final class KeyboardViewController: UIInputViewController, RainbowKeyboardAction
             guard let self = self else { return }
             var n = self.settings; n.animationsEnabled = v; self.saveAndApplySettings(n)
         }
+        let splitRow = UIStackView()
+        splitRow.axis = .horizontal; splitRow.spacing = 6; splitRow.distribution = .fillEqually
+        for sm in SplitMode.allCases {
+            let sel = settings.splitMode == sm
+            let b = UIButton(type: .system)
+            b.setTitle(sm.label, for: .normal)
+            b.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .bold)
+            b.setTitleColor(sel ? .black : .white, for: .normal)
+            b.backgroundColor = sel ? UIColor.fromHex(0x00E5FF) : UIColor.white.withAlphaComponent(0.16)
+            b.layer.cornerRadius = 10
+            b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            b.addAction(UIAction { [weak self] _ in
+                guard let self = self else { return }
+                var n = self.settings; n.splitMode = sm
+                self.saveAndApplySettings(n)
+                self.rebuildQuickSettings()
+            }, for: .touchUpInside)
+            splitRow.addArrangedSubview(b)
+        }
+        quickStack.addArrangedSubview(splitRow)
         if settings.animationsEnabled {
             addToggle("Tap Wave / Ripple", isOn: settings.animWaveRipple) { [weak self] v in
                 guard let self = self else { return }

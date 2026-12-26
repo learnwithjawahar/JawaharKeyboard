@@ -4,6 +4,7 @@ import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.RenderEffect
@@ -269,10 +270,26 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         }
     }
 
+    private fun isSplitLandscapeNow(): Boolean =
+        settings.splitMode == SplitMode.ON ||
+            (settings.splitMode == SplitMode.AUTO_LANDSCAPE &&
+                resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyThemeChrome()
+        keysView?.requestLayout()
+    }
+
     private fun panelHeightPx(panel: ActivePanel): Int {
         val d = resources.displayMetrics.density
-        val baseDp = if (settings.showNumberRow) 268f else 232f
-        val extra = if (panel == ActivePanel.EMOJI || panel == ActivePanel.MEME) 56f else 0f
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val baseDp = if (isLand) {
+            if (settings.showNumberRow) 198f else 172f
+        } else {
+            if (settings.showNumberRow) 268f else 232f
+        }
+        val extra = if (!isLand && (panel == ActivePanel.EMOJI || panel == ActivePanel.MEME)) 56f else 0f
         return ((baseDp * (settings.heightPercent / 100f) + extra) * d).toInt()
     }
 
@@ -373,6 +390,23 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
 
     private fun applyBackdropBlur() {
         val bv = backdropView ?: return
+        val isSplit = isSplitLandscapeNow() && activePanel == ActivePanel.KEYS
+        if (isSplit) {
+            // Keep the middle gap 100% transparent so the game/app behind shows cleanly!
+            bv.visibility = View.GONE
+            runCatching {
+                window?.window?.apply {
+                    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        attributes = attributes.apply { blurBehindRadius = 0 }
+                        setBackgroundBlurRadius(0)
+                    }
+                }
+            }
+            return
+        }
+        bv.visibility = View.VISIBLE
         val isGlass = settings.glassPreset != GlassPreset.CLEAN_MINIMAL
         val isRainbow = settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS
         val blurNorm = (settings.blurStrength / 100f).coerceIn(0f, 1f)
@@ -433,17 +467,21 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
         settings.glassPreset == GlassPreset.LIQUID_GLASS || settings.glassPreset == GlassPreset.FROSTED_BLUR
 
     private fun applyThemeChrome() {
-        val topTint = when (settings.glassPreset) {
-            GlassPreset.CLEAN_MINIMAL -> 0xEE111422.toInt()
-            GlassPreset.MIDNIGHT_DARK_GLASS -> 0x66121726
-            GlassPreset.RAINBOW_WAVE_GLASS -> 0x44121528
-            GlassPreset.LIQUID_GLASS -> 0x44D2E8FF
-            GlassPreset.FROSTED_BLUR -> 0x80EAEFF5.toInt()
-            GlassPreset.GLOSSY_CRYSTAL -> 0x880D244B.toInt()
+        val isSplit = isSplitLandscapeNow() && activePanel == ActivePanel.KEYS
+        val topTint = when {
+            isSplit -> Color.TRANSPARENT
+            settings.glassPreset == GlassPreset.CLEAN_MINIMAL -> 0xEE111422.toInt()
+            settings.glassPreset == GlassPreset.MIDNIGHT_DARK_GLASS -> 0x66121726
+            settings.glassPreset == GlassPreset.RAINBOW_WAVE_GLASS -> 0x44121528
+            settings.glassPreset == GlassPreset.LIQUID_GLASS -> 0x44D2E8FF
+            settings.glassPreset == GlassPreset.FROSTED_BLUR -> 0x80EAEFF5.toInt()
+            else -> 0x880D244B.toInt()
         }
         rootContainer?.setBackgroundColor(topTint)
         footerBar?.setBackgroundColor(Color.TRANSPARENT)
-        topGlowDivider?.background = when (settings.glassPreset) {
+        topGlowDivider?.background = if (isSplit) {
+            null
+        } else when (settings.glassPreset) {
             GlassPreset.RAINBOW_WAVE_GLASS -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, settings.activePalette())
             GlassPreset.LIQUID_GLASS -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x66A8E4FF, 0xDDFFFFFF.toInt(), 0x88E5B8FF.toInt()))
             GlassPreset.GLOSSY_CRYSTAL -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x3320D8FF, 0xCCFFFFFF.toInt(), 0x3320D8FF))
@@ -1802,6 +1840,30 @@ class RainbowKeyboardService : InputMethodService(), KeyboardActionListener {
             settings = settings.copy(animationsEnabled = !settings.animationsEnabled)
             persistAndApplySettings()
         }
+
+        val splitScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val splitRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        SplitMode.values().forEach { sm ->
+            val sel = settings.splitMode == sm
+            splitRow.addView(TextView(this).apply {
+                text = if (sel) "✓ Split: ${sm.label}" else "Split: ${sm.label}"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (sel) Color.BLACK else Color.WHITE)
+                setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
+                background = pillDrawable(if (sel) 0xFF00E5FF.toInt() else 0x26FFFFFF, 0x9900E5FF.toInt(), 14f)
+                setOnClickListener {
+                    settings = settings.copy(splitMode = sm)
+                    persistAndApplySettings()
+                    refreshQuickSettingsPanel()
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (32 * d).toInt()).apply { marginEnd = (6 * d).toInt() })
+        }
+        splitScroll.addView(splitRow)
+        box.addView(splitScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = (6 * d).toInt()
+        })
 
         val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val glassRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

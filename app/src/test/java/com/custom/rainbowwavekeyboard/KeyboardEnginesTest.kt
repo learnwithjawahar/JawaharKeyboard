@@ -260,6 +260,31 @@ class KeyboardEnginesTest {
     }
 
     @Test
+    fun splitKeyboardLandscapeBoundsAndDualRowSplitWork() {
+        // Auto-split activates ONLY in real landscape orientation (never misfires on 1080x800 portrait keyboard strip!).
+        assertTrue(KeyboardGeometry.isSplitActive(SplitMode.AUTO_LANDSCAPE, isLandscape = true))
+        assertTrue(!KeyboardGeometry.isSplitActive(SplitMode.AUTO_LANDSCAPE, isLandscape = false))
+        assertTrue(KeyboardGeometry.isSplitActive(SplitMode.ON, isLandscape = false))
+        assertTrue(!KeyboardGeometry.isSplitActive(SplitMode.OFF, isLandscape = true))
+
+        // Middle gap leaves a wide empty corridor (28% in landscape, 14% forced portrait).
+        val (lB, rB) = KeyboardGeometry.splitBounds(2400f, isLandscape = true, sidePad = 0f)
+        assertTrue(rB.first - lB.second >= 670f)
+        assertEquals(lB.second - lB.first, rB.second - rB.first, 1f)
+
+        // Balanced QWERTY split: q-t | y-p, a-g | h-l, SHIFT z-v | b-m DEL, 1-5 | 6-0.
+        val (qL, qR) = KeyboardGeometry.splitRowTokens(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"))
+        assertEquals(listOf("q", "w", "e", "r", "t"), qL)
+        assertEquals(listOf("y", "u", "i", "o", "p"), qR)
+        val (aL, aR) = KeyboardGeometry.splitRowTokens(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"))
+        assertEquals(listOf("a", "s", "d", "f", "g"), aL)
+        assertEquals(listOf("h", "j", "k", "l"), aR)
+        val (zL, zR) = KeyboardGeometry.splitRowTokens(listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL"))
+        assertEquals(listOf("SHIFT", "z", "x", "c", "v"), zL)
+        assertEquals(listOf("b", "n", "m", "DEL"), zR)
+    }
+
+    @Test
     fun bottomRowBackspaceAndLiquidGlassThemesVerified() {
         // Bottom row must contain ONLY [?123], [, (long-press Emoji)], [Wide+Tall SPACE], [Enter]
         assertEquals(listOf("PAGE:SYM1", "TXT:,", "SPACE", "ENTER"), KeyboardGeometry.bottomRowTokens)
